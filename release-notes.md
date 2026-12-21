@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# c58abdaeaae27af40d71befaf27a8a7217a92bc35d0c8599b9ea3fcc661db60c
+# 92b5078bfb6ce911cf7d53d1c17c4dc10ee0d75ea4e789cfd4f296f3c3930da1
 ```
 
 ## Instalacja na Cardputer Zero
