@@ -564,7 +564,7 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
                        b->id, b->name, b->exe);
         } else {
             chk_append(out, outsz, &used,
-                       T("[%-8s] MISSING → install: sudo apt install %s\n", "[%-8s] BRAK  → zainstaluj: sudo apt install %s\n"),
+                       T("[%-8s] MISSING → run: apt install %s\n", "[%-8s] BRAK  → uruchom: apt install %s\n"),
                        b->id, b->id);
         }
 

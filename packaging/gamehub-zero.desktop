@@ -5,4 +5,3 @@ Comment=Retro and classic DOS game launcher for Cardputer Zero
 Exec=/usr/share/APPLaunch/bin/gamehub-zero
 Icon=share/images/gamehub-zero.png
 X-Gh0st-Screen=any
-X-Gh0st-Permissions=keyboard

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # GameHub Zero — instalacja emulatorów na urządzeniu (Gh0st OS / Debian).
+# TO RĘCZNY SKRYPT TERMINALOWY: uruchamia go UŻYTKOWNIK w terminalu
+# (stąd sudo/apt — aplikacja NIE uruchamia go nigdy i NIE jest w .deb).
 # Uruchom na Cardputer Zero z dostępem do sieci:
 #     ./scripts/install_emulators.sh
 # Potem:  gamehub-zero --check     (0 = wszystko gotowe, 1 = są braki)

@@ -22,7 +22,7 @@ mkdir -p "$DIST/DEBIAN" \
          "$DIST/usr/share/APPLaunch/share/images" \
          "$DIST/usr/share/doc/gamehub-zero"
 
-cp packaging/control "$DIST/DEBIAN/control"
+cp DEBIAN/control "$DIST/DEBIAN/control"
 sed -i "s/^Version:.*/Version: $VER/" "$DIST/DEBIAN/control"
 sed -i "s/^Architecture:.*/Architecture: $ARCH/" "$DIST/DEBIAN/control"
 install -m 0755 "$BIN" "$DIST/usr/share/APPLaunch/bin/gamehub-zero"

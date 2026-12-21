@@ -333,7 +333,8 @@ plik testowy działa na PC i na urządzeniu przez SSH.
   `sqlite3` — workflow w `.github/workflows/ci.yml`).
 - `make deb` — `scripts/make_deb.sh`: binarka + `.desktop`
   (`X-Gh0st-SDK` bez wartości? — wpis bez SDK: launcher rysuje sam; klucze:
-  `X-Gh0st-Screen=any`, `X-Gh0st-Permissions=keyboard`, ikona PNG 64×64) + ikona.
+  `X-Gh0st-Screen=any`, ikona PNG 64×64) + ikona; uprawnienia
+  dodamy przy ETAP 5 (pady) — dziś klawiatura sandboxa jest domyślna.
 - Publikacja do Store M5 (opcjonalnie): `czdev` wg `CardputerZero/AppBuilder`.
 
 ## 15. Roadmap (mapowanie etapów promptu)

@@ -1,6 +1,7 @@
 /* GameHub Zero — testy jednostkowe: make test
  * Uruchamiane bez urządzeń: tymczasowe katalogi, mock sysfs, stdin symulacji. */
 #include "../src/core/gz_util.h"
+#include "../src/core/gz_log.h"
 #include "../src/core/gz_json.h"
 #include "../src/core/gz_paths.h"
 #include "../src/core/gz_config.h"
@@ -19,6 +20,7 @@
 #include <sys/stat.h>
 #include <string.h>
 #include <unistd.h>
+#include <utime.h>
 #include <time.h>
 
 static int g_fail = 0, g_ok = 0;
@@ -694,6 +696,47 @@ static void test_check(void) {
     gz_config_free(&c);
 }
 
+static void test_log_prune(void) {
+    char dir[] = "/tmp/gz-logp-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "tmpdir log prune");
+
+    /* stary codzienny log (20 dni) — do usunięcia */
+    char oldlog[600];
+    snprintf(oldlog, sizeof oldlog, "%s/gamehub-20200101.log", dir);
+    FILE *f = fopen(oldlog, "w");
+    fputs("stary\n", f);
+    fclose(f);
+    struct utimbuf ut;
+    ut.actime = ut.modtime = time(NULL) - 20 * 24 * 3600;
+    CHECK(utime(oldlog, &ut) == 0, "utime starego logu");
+
+    /*7 launch-logów (najstarsze→najnowsze) — zostać ma5 najnowszych */
+    char lpath[7][600];
+    for (int i = 0; i < 7; i++) {
+        snprintf(lpath[i], sizeof lpath[i], "%s/launch-%d.log", dir, i);
+        f = fopen(lpath[i], "w");
+        fputs("x\n", f);
+        fclose(f);
+        struct utimbuf u2;
+        u2.actime = u2.modtime = time(NULL) - (70 - i); /* i=0 najstarsze */
+        CHECK(utime(lpath[i], &u2) == 0, "utime launch logu");
+    }
+
+    gz_log_open(dir, GZ_LOG_DEBUG, 0);
+    gz_log_close();
+
+    CHECK(access(oldlog, F_OK) != 0, "stary daily usuniety");
+    CHECK(access(lpath[0], F_OK) != 0, "najstarszy launch usuniety");
+    CHECK(access(lpath[1], F_OK) != 0, "drugi launch usuniety");
+    CHECK(access(lpath[6], F_OK) == 0, "najnowszy launch zostaje");
+    int remain = 0;
+    for (int i = 0; i < 7; i++) if (access(lpath[i], F_OK) == 0) remain++;
+    CHECK(remain == 5, "zostaje dokladnie 5 launch-logow");
+    char cmd[500];
+    snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+    system(cmd);
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -708,6 +751,7 @@ int main(void) {
     test_backend();
     test_i18n();
     test_reprobe();
+    test_log_prune();
     test_check();
     test_watch();
     test_runner();

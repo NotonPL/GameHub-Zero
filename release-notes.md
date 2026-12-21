@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# aae3f9b9c30d4b7ce097cbad6796a4e689980ea0c698859e88878c2b1930306a
+# 599c0da5c91e17e300b62a0c615acea376de0d4ee1747400731b8174a9de2540
 ```
 
 ## Instalacja na Cardputer Zero
@@ -28,7 +28,8 @@ sudo apt install ./gamehub-zero_0.1.0_arm64.deb
 ```
 
 Aplikacja pojawi się w APPLaunch jako **GameHub Zero**
-(wpis `X-Gh0st-Screen=any`, `X-Gh0st-Permissions=keyboard` — bez roota).
+(wpis `X-Gh0st-Screen=any`, bez uprawnień specjalnych — klawiatura
+sandboxa jest domyślna; bez roota, zgodnie ze skillami `gh0st-app`).
 
 Wymagane emulatory (osobno, launcher pokaże komunikat gdy ich brak):
 
@@ -38,6 +39,22 @@ sudo apt install retroarch dosbox scummvm
 
 Następnie wrzuć gry do `~/Games/` (struktura katalogów w README) i uruchom
 launcher — sam zeskanuje bibliotekę.
+
+## Zgodność ze skillami Gh0st (`gh0st-app`)
+
+Audyt oficjalnym narzędziem `skills/gh0st-app/tools/gh0st-app-check`
+z repozytorium Gh0stOS: **źródło i `.deb` — 0 błędów**. W tym wydaniu:
+
+- klawiatura wybierana dokładnie wg reguły4: `$LV_LINUX_KEYBOARD_DEVICE`
+  → `/dev/input/cardputer-zero-internal` →
+  `/dev/input/by-path/platform-3f804000.i2c-event` (bez skanowania
+  `eventN`);
+- brak `X-Gh0st-Permissions` (reguła11 — klawiatura sandboxa jest
+  domyślna; `keyboard` wróci przy ETAP 5 przy padach);
+- `Section: APPLaunch`, `Homepage` w `DEBIAN/control` (wzorzec z
+  `reference/packaging.md`);
+- logi liczone: codzienne `gamehub-*.log` przycinane po14 dniach,
+  `launch-*.log` zostaje5 najnowszych (reguła17).
 
 ## Co robi
 
@@ -75,7 +92,7 @@ launcher — sam zeskanuje bibliotekę.
 ## Budowanie od zera
 
 ```sh
-make test          # testy (154 assertionów)
+make test          # testy (168 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

@@ -273,3 +273,16 @@ Ready: 8/12 platforms, missing: 4
 
 Wszystkie zdarzenia launchera (skany, starty gier, błędy) trafiają do
 `~/.local/share/gamehub-zero/logs/gamehub-zero.log`.
+
+## Skąd brać pakiety (analiza repozytoriów M5 / CardputerZero)
+
+| Źródło | Co jest | Przydatność dla nas |
+|---|---|---|
+| `m5stack/CardputerZeroRepository` | oficjalny apt M5 (`deb https://m5stack.github.io/CardputerZeroRepository stable main`), na razie szkielet (1 pakiet przykładowy) | **przyszła dystrybucja**: zgłoszenie `.deb` przez PR `incoming/` lub `czdev upload` z AppBuilder (ETAP8) |
+| `CardputerZero/packages` | rejestr AppStore (deby na GitHub Release); m.in. `fuse-emulator-cardputer`, `0freedoom` | ciekawe gry/apki, ale **brak retroarch/dosbox/scummvm** — nasze backendy stąd nie przyjdą |
+| `m5stack/M5Cardputer-UserDemo` (★372) + `M5Cardputer` (★422) | oficjalne biblioteki/dokumentacja sprzętowa Cardputera | referencja API (keyboard matrix, LCD, SD) — nie koliduje z naszą ściewną evdev |
+| Debian13 (trixie) przez zwykłe `apt` | `retroarch`, `dosbox`, `scummvm` | **główna droga instalacji** — dopóki powyższe repo M5 nie urośnie |
+
+Wniosek: oficjalne kanały M5 istnieją, ale dziś nie dostarczają
+emulatorów — trzymamy `scripts/install_emulators.sh` + `apt` z Debiany
+i zgłoszenie naszego `.deb` do repo M5 przygotowujemy w ETAP 8.

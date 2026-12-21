@@ -3,7 +3,7 @@
 [![CI](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg)](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/NotonPL/GameHub-Zero/releases)
-[![Testy: 148 OK](https://img.shields.io/badge/testy-154%20OK-brightgreen.svg)](tests/test_all.c)
+[![Testy: 168 OK](https://img.shields.io/badge/testy-168%20OK-brightgreen.svg)](tests/test_all.c)
 
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero / Gh0st OS.**
 
@@ -70,8 +70,10 @@ Wariant klasyczny: `make TARGET=aarch64-linux-gnu && make deb` (gcc-aarch64-linu
 Uwaga: binarka budowana jest z `-mcpu=cortex_a53-aes-sha2` — bez rozszerzeń
 krypto (na RP3A0 inaczej `SIGILL`, patrz `docs/audit.md`).
 
-Aplikacja pojawia się w APPLaunch (wpis `X-Gh0st-Screen=any`,
-`X-Gh0st-Permissions=keyboard`). Bez roota — zgodnie z kontraktem Gh0st.
+Aplikacja pojawi się w APPLaunch (wpis `X-Gh0st-Screen=any`; bez
+`X-Gh0st-Permissions` — launcher czyta własną klawiaturę sandboxa, zgoda
+„Direct keyboard" potrzebna będzie dopiero przy ETAP 5 (pady USB/BT)).
+Bez roota — zgodnie z kontraktem Gh0st i skillami `gh0st-app`.
 
 Wymagane emulatory (osobno, wg audytu `docs/audit.md`):
 

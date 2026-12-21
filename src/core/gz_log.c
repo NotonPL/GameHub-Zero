@@ -6,6 +6,8 @@
 #include <string.h>
 #include <stdarg.h>
 #include <time.h>
+#include <unistd.h>
+#include <dirent.h>
 #include <sys/stat.h>
 
 static FILE *g_log = NULL;
@@ -37,12 +39,55 @@ static void rotate_if_big(const char *path) {
     rename(path, a);
 }
 
+/* Ogranicz liczbę plików (reguła gh0st-app17: pliki nie rosną bez
+ * końca): codzienne gamehub-*.log zostawiamy14 dni, launch-*.log —
+ *5 najnowszych. */
+typedef struct { char name[300]; time_t m; } gz_launch_log;
+
+static void prune_logs(const char *dir) {
+    DIR *d = opendir(dir);
+    if (!d) return;
+    gz_launch_log launch[64];
+    int nl = 0;
+    time_t now = time(NULL);
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char path[1400];
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0) continue;
+        if (!strncmp(e->d_name, "gamehub-", 8)) {
+            if (now - st.st_mtime > 14 * 24 * 3600) unlink(path);
+        } else if (!strncmp(e->d_name, "launch-", 7) && nl < 64) {
+            snprintf(launch[nl].name, sizeof launch[0].name, "%s", e->d_name);
+            launch[nl].m = st.st_mtime;
+            nl++;
+        }
+    }
+    closedir(d);
+    /* malejąco po mtime; usuń wszystko poza5 najnowszymi */
+    for (int i = 0; i < nl; i++)
+        for (int j = i + 1; j < nl; j++)
+            if (launch[j].m > launch[i].m) {
+                gz_launch_log tmp = launch[i];
+                launch[i] = launch[j];
+                launch[j] = tmp;
+            }
+    for (int i = 5; i < nl; i++) {
+        char path[1400];
+        snprintf(path, sizeof path, "%s/%s", dir, launch[i].name);
+        unlink(path);
+    }
+}
+
 int gz_log_open(const char *dir, gz_log_level level, int echo) {
     gz_log_close();
     g_level = level;
     g_echo = echo;
     if (!dir || !*dir) return -1;
     gz_mkdirs(dir, 0755);
+    prune_logs(dir);
     time_t t = time(NULL);
     struct tm tm;
     localtime_r(&t, &tm);

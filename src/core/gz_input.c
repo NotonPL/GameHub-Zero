@@ -132,51 +132,47 @@ int gz_input_init(gz_input *in) {
     in->fd = -1;
     set_default_map(in);
 
-    /* spis urządzeń wejściowych */
-    DIR *d = opendir("/dev/input");
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d)) && in->ndev < GZ_MAX_DEVICES) {
-            if (!gz_starts_with(e->d_name, "event")) continue;
-            char path[256];
-            snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
-            if (device_has_keys(path) != 1) continue;
-            snprintf(in->devices[in->ndev][0], sizeof in->devices[0], "%s", path);
-            device_name_of(path, in->devices[in->ndev][1], sizeof in->devices[0]);
-            in->ndev++;
-        }
-        closedir(d);
-    }
-
-    /* wybór urządzenia: env Gh0st → ścieżki znane → pierwsze z listy */
+    /* Wybór urządzenia wg reguły gh0st-app (skill, reguła4):
+     * env → DWIE stałe ścieżki urządzenia; nigdy eventN po numerze
+     * (numeracja się zmienia między bootami) i BEZ skanowania
+     * /dev/input — na ekranie Kontrolery pokazujemy wyłącznie
+     * faktycznie używane wejście. */
     const char *env = getenv("LV_LINUX_KEYBOARD_DEVICE");
     if (!env) env = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
     char candidate[256];
+    candidate[0] = 0;
     if (env && *env) {
         snprintf(candidate, sizeof candidate, "%s", env);
-    } else if (in->ndev > 0) {
-        /* szukaj znanej ścieżki klawiatury urządzenia */
-        int found = 0;
-        for (int i = 0; i < in->ndev; i++) {
-            if (strstr(in->devices[i][0], "i2c-event") ||
-                strstr(in->devices[i][1], "TCA8418") ||
-                strstr(in->devices[i][1], "Cardputer")) {
-                snprintf(candidate, sizeof candidate, "%s", in->devices[i][0]);
-                found = 1;
+    } else {
+        static const char *FIXED[] = {
+            "/dev/input/cardputer-zero-internal",
+            "/dev/input/by-path/platform-3f804000.i2c-event",
+            NULL
+        };
+        for (int i = 0; FIXED[i]; i++) {
+            if (access(FIXED[i], R_OK) == 0) {
+                snprintf(candidate, sizeof candidate, "%s", FIXED[i]);
                 break;
             }
         }
-        if (!found) snprintf(candidate, sizeof candidate, "%s", in->devices[0][0]);
-    } else {
-        candidate[0] = 0;
     }
 
     if (candidate[0]) {
         in->fd = open(candidate, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (in->fd >= 0) {
-            snprintf(in->devpath, sizeof in->devpath, "%s", candidate);
-            device_name_of(candidate, in->devname, sizeof in->devname);
-            GZ_INFO("input: klawiatura %s (%s)", in->devpath, in->devname);
+            if (device_has_keys(candidate) != 1) {
+                /* wskaźnik/env nie wskazuje klawiatury — nie używamy */
+                close(in->fd);
+                in->fd = -1;
+                GZ_WARN("input: %s nie jest klawiaturą (brak bitów keys)", candidate);
+            } else {
+                snprintf(in->devpath, sizeof in->devpath, "%s", candidate);
+                device_name_of(candidate, in->devname, sizeof in->devname);
+                snprintf(in->devices[0][0], sizeof in->devices[0], "%s", in->devpath);
+                snprintf(in->devices[0][1], sizeof in->devices[0], "%s", in->devname);
+                in->ndev = 1;
+                GZ_INFO("input: klawiatura %s (%s)", in->devpath, in->devname);
+            }
         } else {
             GZ_WARN("input: nie można otworzyć %s: %s", candidate, strerror(errno));
         }

@@ -187,6 +187,7 @@ Legenda: ✅ udowodnione na sprzęcie (community) · 🟡 prawdopodobne, wymaga 
 
 1. **Launcher = frontend + zewnętrzne backendy** (osobne procesy), zgodnie z założeniem projektu; kontrakt backendu opisany w `docs/architecture.md`.
 2. **Panel przez fbdev, TV przez X11/SDL2 (jeśli dostępne), detekcja HDMI przez DRM sysfs + uevent** — bez zależności od libudev/SDL w jądrze launchera.
-3. **Dystrybucja jako `.deb`** (apt + ewentualnie M5 CardputerZeroRepository / Store przez `czdev`), ikona PNG, wpis `.desktop` z `X-Gh0st-Screen=any` i `X-Gh0st-Permissions=keyboard`.
+3. **Dystrybucja jako `.deb`** (apt + ewentualnie M5 CardputerZeroRepository / Store przez `czdev`), ikona PNG, wpis `.desktop` z `X-Gh0st-Screen=any` (bez `X-Gh0st-Permissions` —
+  klawiatura sandboxa jest domyślna; `keyboard` dodamy przy ETAP 5).
 4. **Budowanie statyczne/musl lub proste dinamiczne** — bez ciężkich zależności; SQLite amalgamation i font wbudowane w repo.
 5. **Nie implementować PSP/NDS**; PS1 wyłącznie po pomiarach na urządzeniu.
