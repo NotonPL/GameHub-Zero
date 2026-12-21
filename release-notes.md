@@ -7,8 +7,8 @@ z gotowym pakietem `.deb` na architekturę **arm64**.
 
 ## Pobranie
 
-`gamehub-zero_0.1.0_arm64.deb` — pobierz z załączników tego release'a
-(albo z katalogu `releases/` w repozytorium).
+**[gamehub-zero_0.1.0_arm64.deb](https://github.com/NotonPL/GameHub-Zero/blob/arena/f2ec289b-gamehub-zero/releases/gamehub-zero_0.1.0_arm64.deb)**
+(albo katalog `releases/` w repozytorium — kliknij plik i „Download raw file").
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
