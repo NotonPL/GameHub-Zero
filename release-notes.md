@@ -10,8 +10,11 @@ tekst w `LICENSE` w repozytorium).
 
 ## Pobranie
 
-**[gamehub-zero_0.1.0_arm64.deb](https://github.com/NotonPL/GameHub-Zero/blob/arena/f2ec289b-gamehub-zero/releases/gamehub-zero_0.1.0_arm64.deb)**
-(albo katalog `releases/` w repozytorium — kliknij plik i „Download raw file").
+**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.5 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
+
+Bezpośredni link do pliku (kopia w tagu `v0.1.0` — stabilny adres).
+Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tree/v0.1.0/releases)
+→ plik → przycisk *Download raw file*.
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
@@ -27,7 +30,7 @@ sudo apt install ./gamehub-zero_0.1.0_arm64.deb
 Aplikacja pojawi się w APPLaunch jako **GameHub Zero**
 (wpis `X-Gh0st-Screen=any`, `X-Gh0st-Permissions=keyboard` — bez roota).
 
-Wymagane emulatoro (osobno, launcher pokaże komunikat gdy ich brak):
+Wymagane emulatory (osobno, launcher pokaże komunikat gdy ich brak):
 
 ```sh
 sudo apt install retroarch dosbox scummvm

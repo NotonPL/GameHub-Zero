@@ -13,7 +13,7 @@ uruchamia **zewnętrzne emulatory jako osobne procesy** (RetroArch, DOSBox,
 ScummVM, gry natywne). Dodanie platformy = deskryptor backendu, bez
 przebudowy launchera.
 
-**[⬇ Pobierz .deb (arm64)](https://github.com/NotonPL/GameHub-Zero/releases/latest)** ·
+**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.5 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)** ·
 **[Jak dodać emulatory](docs/emulators.md)** ·
 **[Diagnostyka `--check`](README.md#emulatory--jak-dodać-różne-platformy)**
 
@@ -45,8 +45,10 @@ Tryb symulatora (wzorowany na `--sim` Gh0st SDK):
 
 ## Instalacja na urządzeniu (Gh0st OS)
 
-Najprościej: pobierz gotowy `.deb` z [Releases](../../releases)
-(`gamehub-zero_<ver>_arm64.deb`, SHA256 w notatce release'a) i na urządzeniu:
+Najprościej: **[pobierz `gamehub-zero_0.1.0_arm64.deb`](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
+(~0.5 MB — link prowadzi prosto do pliku; kopia także w katalogu `releases/`,
+SHA256 w [notatce release'a](https://github.com/NotonPL/GameHub-Zero/releases/tag/v0.1.0))
+i na urządzeniu:
 
 ```sh
 sudo apt install ./gamehub-zero_0.1.0_arm64.deb
