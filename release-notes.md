@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# 92b5078bfb6ce911cf7d53d1c17c4dc10ee0d75ea4e789cfd4f296f3c3930da1
+# aae3f9b9c30d4b7ce097cbad6796a4e689980ea0c698859e88878c2b1930306a
 ```
 
 ## Instalacja na Cardputer Zero
@@ -75,7 +75,7 @@ launcher — sam zeskanuje bibliotekę.
 ## Budowanie od zera
 
 ```sh
-make test          # testy (148 assertionów)
+make test          # testy (154 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

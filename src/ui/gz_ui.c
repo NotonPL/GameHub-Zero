@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <time.h>
+#include <unistd.h>
 #include <sys/utsname.h>
 #include <sys/statvfs.h>
 
@@ -771,9 +772,32 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
         return;
     }
     if (b->exe && !b->available) {
+        /* emulator mógł być zainstalowany PO starcie launchera —
+         * odśwież detekcję i sprawdź jeszcze raz przed komunikatem */
+        gz_backend_probe_all();
+        b = gz_backend_by_id(bid);
+        if (!b) return;
+    }
+    if (b->exe && !b->available) {
         gz_app_dialog(a, T("No emulator", "Brak emulatora"), "%s: apt install %s", b->name, b->exe);
         g_dialog_open = 1;
         return;
+    }
+    /* RetroArch bez rdzenia nie odpali gry — sprawdź plik *.so teraz */
+    if (b->id && !strcmp(b->id, "retroarch")) {
+        const char *core = gz_core_for_platform(&a->cfg, g->platform);
+        const char *cd = gz_core_dir();
+        if (core && cd) {
+            char cpath[1100];
+            snprintf(cpath, sizeof cpath, "%s/%s.so", cd, core);
+            if (access(cpath, R_OK) != 0) {
+                gz_app_dialog(a, T("Missing core", "Brak rdzenia"),
+                              T("File not found: %s", "Nie znaleziono pliku: %s"),
+                              cpath);
+                g_dialog_open = 1;
+                return;
+            }
+        }
     }
     if (gz_saves_ensure(g->platform, g->name) != 0)
         GZ_WARN("launch: nie udało się utworzyć katalogów zapisów");

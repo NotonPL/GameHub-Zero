@@ -16,6 +16,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
@@ -636,6 +637,43 @@ static void test_runner(void) {
     gz_session_free(&s);
 }
 
+/* ---------- detekcja emulatora zainstalowanego po starcie ---------- */
+static void test_reprobe(void) {
+    char empty[] = "/tmp/gz-empty-XXXXXX";
+    char fake[] = "/tmp/gz-fakebin-XXXXXX";
+    CHECK(mkdtemp(empty) != NULL, "reprobe: mkdtemp empty");
+    CHECK(mkdtemp(fake) != NULL, "reprobe: mkdtemp fake");
+
+    char saved[4096];
+    const char *old = getenv("PATH");
+    snprintf(saved, sizeof saved, "%s", old ? old : "/usr/bin:/bin");
+
+    /* PATH bez dosbox → niedostępny */
+    setenv("PATH", empty, 1);
+    gz_backend_probe_all();
+    gz_backend *b = gz_backend_by_id("dosbox");
+    CHECK(b && !b->available, "reprobe: brak w PATH = niedostępny");
+
+    /* symulacja `apt install dosbox`: pojawia się w PATH → kolejny
+     * probe (taki jak przy uruchomieniu gry) go widzi */
+    char exe[320];
+    snprintf(exe, sizeof exe, "%s/dosbox", fake);
+    FILE *f = fopen(exe, "w");
+    if (f) { fputs("#!/bin/sh\necho DOSBox-Staging 0.74\n", f); fclose(f); }
+    CHECK(chmod(exe, 0755) == 0, "reprobe: chmod +x");
+    char p2[4200];
+    snprintf(p2, sizeof p2, "%s:%s", fake, saved);
+    setenv("PATH", p2, 1);
+    gz_backend_probe_all();
+    CHECK(b && b->available, "reprobe: nowy emulator wykryty");
+    CHECK(b && strstr(b->resolved, "fakebin") != NULL, "reprobe: poprawna ścieżka");
+
+    /* posprzątaj: przywróć PATH i stan */
+    setenv("PATH", saved, 1);
+    gz_backend_probe_all();
+    unlink(exe);
+}
+
 /* ---------- diagnostyka --check ---------- */
 static void test_check(void) {
     char dir[] = "/tmp/gz-check-XXXXXX";
@@ -669,6 +707,7 @@ int main(void) {
     test_render();
     test_backend();
     test_i18n();
+    test_reprobe();
     test_check();
     test_watch();
     test_runner();

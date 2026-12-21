@@ -12,6 +12,25 @@ scripts/install_emulators.sh     # instalacja przez apt (RetroArch, DOSBox, Scum
 gamehub-zero --check             # co jest, czego brakuje — od razu po instalacji
 ```
 
+## Jak launcher wykrywa zainstalowane emulatory
+
+Odpytanie nie jest działającym w tle demonem — odbywa się w czterech
+momentach, zawsze **odświeżone** (bez cache'a między odpytaniami):
+
+| Moment | Co się dzieje |
+|---|---|
+| **Start launchera** | szukanie `retroarch` / `dosbox` / `scummvm` w `PATH` + ścieżkach `/usr/bin`, `/usr/local/bin`, `/opt/retroarch/bin` (i warianty `dosbox-staging`); wynik na ekranie **Emulators** |
+| **Ekran Emulators → Enter** | ponowne odświeżenie (status „Detection refreshed") |
+| **Próba uruchomienia gry** | jeśli backend był oznaczony jako brakujący — **ponowne odpytanie przed komunikatem**: `apt install` w innym terminalu i kliknięcie gry wystarczy, bez restartu launchera |
+| `gamehub-zero --check` | świeże odpytanie przy każdym uruchomieniu + status każdego rdzenia libretro (kod wyjścia 0/1) |
+
+Osobno, **przy każdej próbie uruchomienia gry RetroArch**, sprawdzana jest
+obecność pliku rdzenia (`<rdzeń>.so` w katalogu rdzeni) — brak pliku to
+dialog „Missing core" ze ścieżką, zanim RetroArch w ogóle wystartuje.
+
+Własne backendy z `backends/*.json` (§6) są odpytywane identycznie —
+wystarczy pole `exe` w `PATH` albo ścieżka absolutna.
+
 ---
 
 ## 1. Tabela platform → emulator → pliki
