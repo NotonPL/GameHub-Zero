@@ -56,13 +56,44 @@ krypto (na RP3A0 inaczej `SIGILL`, patrz `docs/audit.md`).
 Aplikacja pojawia się w APPLaunch (wpis `X-Gh0st-Screen=any`,
 `X-Gh0st-Permissions=keyboard`). Bez roota — zgodnie z kontraktem Gh0st.
 
-Wymagane emulatoro (osobno, wg audytu `docs/audit.md`):
+Wymagane emulatory (osobno, wg audytu `docs/audit.md`):
 
 ```sh
 sudo apt install retroarch dosbox scummvm   # Debian 13 / repo Gh0st
 ```
 
 Brakujący emulator = komunikat w UI („Brak emulatora: apt install …"), nigdy awaria.
+
+## Emulatory — jak dodać różne platformy
+
+Launcher sam nie emuluje — wykrywa zainstalowane emulatory i uruchamia
+właściwy dla platformy gry. Pełna instrukcja: [`docs/emulators.md`](docs/emulators.md).
+
+**Na urządzeniu (najszybciej):**
+
+```sh
+./scripts/install_emulators.sh   # apt: retroarch + dosbox + scummvm (+ rdzenie, jeśli są w repo)
+gamehub-zero --check             # 0 = wszystko gotowe, 1 = są braki — pokaże, co doinstalować
+```
+
+**Co z czym działa:**
+
+| Platformy | Backend | Pakiet |
+|---|---|---|
+| NES, SNES, GB, GBC, GBA, SMS, GG, MD, PS1 | RetroArch + osobne rdzenie `*_libretro.so` | `sudo apt install retroarch` |
+| DOS (`.exe/.com/.bat/.zip`) | DOSBox / DOSBox-Staging | `sudo apt install dosbox` |
+| Przygodowe (katalog + plik `.scummvm`) | ScummVM | `sudo apt install scummvm` |
+| Linux aarch64 | binarka gry (ELF ARM64) | — |
+
+**Rdzenie libretro** (bez nich RetroArch nie odpali żadnej z 9 platform):
+skopiuj pliki `*_libretro.so` do `~/Games/Config/retroarch/cores/`
+(albo `apt-cache search libretro` — jeśli repo je ma). Domyślne mapowanie
+platforma → rdzeń, warianty i rozwiązywanie problemów:
+`docs/emulators.md` §2 i §8.
+
+**Własny emulator bez programowania:** plik JSON w
+`~/Games/Config/backends/` — `{ "id", "platforms", "exe", "argv": ["{rom}"] }`
+(pełny format w `docs/emulators.md` §6). Po każdej zmianie: `gamehub-zero --check`.
 
 ## Struktura gier (prompt §5)
 

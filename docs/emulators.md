@@ -1,0 +1,256 @@
+# Emulatory — jak dodać i uruchomić gry z różnych platform
+
+GameHub Zero **nie jest emulatorem** — to launcher: wykrywa grę, dobiera
+odpowiedni backend (emulator), generuje konfigurację i uruchamia go jako
+osobny proces. Dzięki temu jeden launcher obsługuje dowolną liczbę
+emulatorów, a Ty możesz dodawać kolejne bez ruszania kodu.
+
+**Najszybsza ścieżka na urządzeniu:**
+
+```bash
+scripts/install_emulators.sh     # instalacja przez apt (RetroArch, DOSBox, ScummVM)
+gamehub-zero --check             # co jest, czego brakuje — od razu po instalacji
+```
+
+---
+
+## 1. Tabela platform → emulator → pliki
+
+| Platforma | Katalog w `~/Games/` | Rozszerzenia / układ | Backend | Pakiet (Debian/apt) | BIOS |
+|---|---|---|---|---|---|
+| NES | `Nintendo/NES/` | `.nes .fds .unf .unif` | RetroArch (Nestopia) | `retroarch` + rdzeń | nie |
+| SNES | `Nintendo/SNES/` | `.sfc .smc .fig .swc` | RetroArch (Snes9x) | `retroarch` + rdzeń | nie |
+| Game Boy | `Nintendo/GameBoy/` | `.gb` | RetroArch (Gambatte) | `retroarch` + rdzeń | nie |
+| Game Boy Color | `Nintendo/GameBoyColor/` | `.gbc` | RetroArch (Gambatte) | `retroarch` + rdzeń | nie |
+| Game Boy Advance | `Nintendo/GameBoyAdvance/` | `.gba` | RetroArch (mGBA) | `retroarch` + rdzeń | nie |
+| Sega Master System | `Sega/MasterSystem/` | `.sms` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie (opcjonalny) |
+| Sega Game Gear | `Sega/GameGear/` | `.gg` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie |
+| Sega Mega Drive | `Sega/MegaDrive/` | `.md .gen .smd` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie |
+| Sony PS1 | `Sony/PS1/` | `.bin/.cue/.chd/.pbp…` | RetroArch (PCSX ReARmed) | `retroarch` + rdzeń | **nie wymagany** (HLE); opcjonalnie `scph5501.bin` |
+| DOS | `DOS/` | `.exe .com .bat` albo `.zip` (z .exe/.com/.bat w środku) — plik lub katalog gry | DOSBox / DOSBox-Staging | `dosbox` | nie |
+| Przygodowe | `ScummVM/` | katalog z danymi gry + plik `<nazwa>.scummvm` | ScummVM | `scummvm` | nie |
+| Gry natywne | `Linux/` | ELF aarch64, wykonywalny | — (binarka sama) | — | — |
+
+Rozszerzenia spoza katalogów specjalistycznych trafiają do `Other/`
+(np. `.nes` w `Other/` nadal zostanie rozpoznany — katalog jest ważny
+tylko przy rozstrzyganiu konfliktów, np. `.gb` vs `.gbc`).
+
+**Platformy celowo obsłużone jako „brak backendu" (z ostrym komunikatem
+zamiast awarii):** NDS, PSP, PCE, NGP, WS, A26, A7800, Lynx — patrz
+`docs/platforms.md` (ograniczenia hardware'u: 512 MB / Cortex-A53 1 GHz).
+
+---
+
+## 2. RetroArch + rdzenie libretro (9 platform naraz)
+
+RetroArch to jeden program, a „emulatory" to osobne pliki rdzeni
+(`*_libretro.so`). GameHub Zero przy starcie gry generuje tymczasową
+konfigurację (`~/Games/Config/retroarch/append.cfg`) z zapisami per gra
+i odpala: `retroarch -L <rdzeń> --appendconfig <cfg> -f <gra>`.
+
+### Instalacja RetroArch
+
+```bash
+sudo apt update
+sudo apt install retroarch
+```
+
+### Skąd wziąć rdzenie (3 metody — wybierz jedną)
+
+Rdzeń musi trafić do katalogu szukanego przez launcher (kolejność
+sprawdzania):
+
+1. `~/Games/Config/retroarch/cores/` — **katalog użytkownika, pierwszy**
+2. `/usr/lib/aarch64-linux-gnu/libretro/`
+3. `/usr/lib/libretro/`, `/usr/local/lib/libretro/`
+4. zmienna środowiskowa `GAMEHUB_CORE_DIR` (nadpisuje wszystko)
+
+**Metoda A — z internetu na urządzeniu (RetroArch Online Updater):**
+uruchom `retroarch` w terminalu → *Online Updater → Update Installed
+Cores* (pobiera do katalogu konfiguracji RetroArch) i skopiuj pliki do
+`~/Games/Config/retroarch/cores/`, albo od razu wstaw je tam z innego
+źródła.
+
+**Metoda B — z pakietów apt (jeśli Gh0st OS/Debian ma je w repo):**
+
+```bash
+apt-cache search libretro      # pokaże dostępne pakiety rdzeni
+sudo apt install libretro-…    # nazwy różnią się między dystrybucjami
+```
+
+**Metoda C — ręcznie:** skopiuj gotowe pliki `*_libretro.so`
+(skompilowane dla aarch64) do `~/Games/Config/retroarch/cores/`.
+
+### Domyślne mapowanie platforma → rdzeń
+
+Konfiguracja: `~/Games/Config/config.json`, klucz `backends.cores`:
+
+| Platforma | Rdzeń (domyślnie) |
+|---|---|
+| nes | `nestopia_libretro` |
+| snes | `snes9x_libretro` |
+| gb, gbc | `gambatte_libretro` |
+| gba | `mgba_libretro` |
+| sms, gg, md | `genesis_plus_gx_libretro` |
+| ps1 | `pcsx_rearmed_libretro` |
+
+Chcesz inny rdzeń (np. Mesen zamiast Nestopii)? Zmień wartość w configu:
+
+```json
+{ "backends": { "cores": { "nes": "mesen_libretro" } } }
+```
+
+Plik rdzenia musi się nazywać `<wartość>.so` (np. `mesen_libretro.so`).
+Po zmianie uruchom `gamehub-zero --check` — od razu widać, czy rdzeń
+znaleziono.
+
+---
+
+## 3. DOSBox (gry DOS: Mortal Kombat, Elder Scrolls: Arena…)
+
+```bash
+sudo apt install dosbox        # albo dosbox-staging — oba rozpoznawane
+```
+
+Układ gry — **dwa warianty:**
+
+```
+~/Games/DOS/MortalKombat/
+├── MK.exe            ← plik gry (albo .com / .bat)
+└── (dane gry)
+
+~/Games/DOS/Arena.zip         ← zip zawierający .exe/.com/.bat
+                                 (launcher sam zagląda do środka i
+                                  rozpoznaje, że to gra DOS)
+```
+
+Launcher generuje konfigurację DOSBoxa (`[autoexec]` wskazuje katalog gry)
+i odpala grę; zapisy trafiają do `~/Games/Saves/dos/<nazwa gry>/`.
+Gry z wieloma dyskami/katalogami: trzymaj wszystko w jednym katalogu gry.
+
+---
+
+## 4. ScummVM (Monkey Island, Day of the Tentacle…)
+
+```bash
+sudo apt install scummvm
+```
+
+Układ gry:
+
+```
+~/Games/ScummVM/MonkeyIsland/     ← katalog z danami gry (tak, jak je
+├── monkey.vol                      rozpakowałaś/rozpakowałeś)
+├── monkey.exe
+└── MonkeyIsland.scummvm           ← plik tekstowy z ID gry, np. "monkey"
+```
+
+**Ważne — rejestracja gry w ScummVM:** launcher startuje
+`scummvm -f -c <config> <id-z-pliku-.scummvm>`, więc ScummVM musi znać
+to ID. Pierwszy raz zarejestruj grę ręcznie:
+
+```bash
+scummvm                 # interfejs → Add Game → wskaż katalog gry
+# ScummVM zapisze ID; wpisz je do pliku <nazwa>.scummvm
+```
+
+Potem gra pojawi się w GameHub Zero i wystarczy kliknąć.
+
+---
+
+## 5. Gry natywne (Linux, ELF aarch64)
+
+Plik wykonywalny dla ARM64 w `~/Games/Linux/` (lub gdziekolwiek —
+rozszerzenie `.elf`/brak rozszerzenia + bit wykonywalny). Launcher
+sprawdza architekturę (musi być aarch64 — binarki x86 nie zadziałają na
+Cardputer Zero). Zapisy: `~/Games/Saves/linux/<nazwa>/`.
+
+---
+
+## 6. Dodanie własnego emulatora (bez programowania)
+
+To jest odpowiedź na „emulatory różnego rodzaju": **każdy emulator,
+który da się uruchomić z linii poleceń**, można podpiąć przez plik JSON.
+
+Utwórz `~/Games/Config/backends/<nazwa>.json`:
+
+```json
+{
+  "id": "mednafen",
+  "name": "Mednafen (przykładowy własny backend)",
+  "platforms": ["pce", "ngp"],
+  "exe": "mednafen",
+  "argv": ["-noquick", "{rom}"],
+  "notes": "importowane ręcznie przez użytkownika"
+}
+```
+
+| Pole | Znaczenie |
+|---|---|
+| `id` | unikalny identyfikator; może nadpisywać wbudowany (np. `"dosbox"`) |
+| `platforms` | list platform, które ten backend obsługuje |
+| `exe` | nazwa binarki w PATH albo ścieżka absolutna |
+| `argv` | wzorzec argumentów; placeholdery: `{rom}` (ścieżka gry), `{rom_dir}` (katalog gry), `{core}` (rdzeń z configa), `{name}` (nazwa gry), `{platform}` |
+| `notes` | tekst pokazywany w UI |
+
+Po pliku JSON wystarczy `gamehub-zero --check` — backend pojawi się
+w diagnostyce. Jeśli `platforms` zawiera platformę obsługiwaną też przez
+inny backend, pierwszy wolny backend z configa
+(`backends.default.<platforma>`) wygrywa — ustaw wybór ręcznie:
+
+```json
+{ "backends": { "default": { "pce": "mednafen" } } }
+```
+
+**Przykład: inny emulator zamiast wbudowanego** — wystarczy JSON o `id`
+równym wbudowanemu (`"retroarch"`) z własnym `exe`/`argv` (nadpisanie
+wbudowanego).
+
+---
+
+## 7. BIOS — zasady (stanowczo)
+
+- GameHub Zero **nigdy nie pobiera BIOS-ów automatycznie** (są chronione
+  prawem autorskim).
+- Dla NES/SNES/GB/GBC/GBA/Sega/DOS/ScummVM **BIOS nie jest potrzebny**.
+- PS1 (PCSX ReARMed) działa bez BIOS (emulacja HLE); opcjonalny
+  `scph5501.bin` poprawia zgodność — wrzuć ręcznie do
+  `~/Games/BIOS/`, launcher go zweryfikuje sumą kontrolną, jeśli
+  ustawisz oczekiwany hash w `bios.json`.
+- Własne ścieżki BIOS: pole `paths.bios_extra` w configu (tablica katalogów).
+
+---
+
+## 8. Weryfikacja i rozwiązywanie problemów
+
+```bash
+gamehub-zero --check       # 0 = wszystko gotowe, 1 = są braki
+```
+
+Przykładowy wyjście:
+
+```
+=== GameHub Zero — diagnostyka emulatorow ===
+[retroarch] OK    /usr/bin/retroarch 1.19.1
+          pokrywa: nes,snes,gb,gbc,gba,sms,gg,md,ps1
+          nes      rdzen OK (nestopia_libretro.so)
+          snes     BRAK rdzenia /home/u/Games/Config/retroarch/cores/snes9x_libretro.so
+[dosbox  ] BRAK  → zainstaluj: sudo apt install dosbox
+          pokrywa: dos
+...
+Razem: gotowe 8/12 platform, braki: 4
+```
+
+| Objaw | Przyczyna / naprawa |
+|---|---|
+| „Brak emulatora: apt install X" | `sudo apt install X` — komunikat mówi dokładnie co |
+| „BRAK rdzenia …so" | patrz §2 — skopiuj plik rdzenia do `~/Games/Config/retroarch/cores/` |
+| Gra nie startuje, ekran wraca do listy | log gry: `~/.local/share/gamehub-zero/logs/launch-*.log` — widać linię poleceń i błąd emulatora |
+| Gra się nie pojawia na liście | złe rozszerzenie/katalog — patrz tabela §1; nowy plik wykrywany automatycznie (inotify), ręcznie: „Skanuj teraz" w Ustawieniach |
+| „architektura inna niż ARM64" | gra typu `linux` skompilowana pod x86 — przekompiluj dla aarch64 |
+| ScummVM: „unknown gameid" | zarejestruj grę w ScummVM ręcznie (§4) |
+| DOSBox: „not found" w `--check` | `sudo apt install dosbox` (obsługiwany też `dosbox-staging`) |
+| Zapisy nie te, co trzeba | katalogi: `~/Games/Saves/<platforma>/<gra>/`, stany: `~/Games/States/<platforma>/<gra>/` |
+
+Wszystkie zdarzenia launchera (skany, starty gier, błędy) trafiają do
+`~/.local/share/gamehub-zero/logs/gamehub-zero.log`.

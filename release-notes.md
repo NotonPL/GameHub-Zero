@@ -12,7 +12,7 @@ z gotowym pakietem `.deb` na architekturę **arm64**.
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# 1cd434ccc04716ca08f94f5d03dc49d13fb8f5dc95b9b14294e81bcdb7a1f7bd
+# b9fb917ebb3aac136db700692a5be9ab8fc78a1a8a07a3a232c8c923ff9aa8df
 ```
 
 ## Instalacja na Cardputer Zero
@@ -35,6 +35,12 @@ launcher — sam zeskanuje bibliotekę.
 
 ## Co robi
 
+- **`gamehub-zero --check`** — diagnostyka: które emulatory i rdzenie
+  libretro są zainstalowane, czego brakuje i jak to dodać (kod wyjścia
+  0 = komplet, 1 = braki);
+- **`scripts/install_emulators.sh`** + **`docs/emulators.md`** — pełna
+  instrukcja dodawania emulatorów dla każdej platformy (RetroArch/DOSBox/
+  ScummVM, rdzenie, własny backend z JSON);
 - **auto-wykrywanie nowych gier (inotify)** — plik wrzucony do `~/Games/`
   pojawia się w bibliotece w ~1 s, bez restartu i bez ręcznego skanu;
 - skanuje `~/Games/` i rozpoznaje platformy (NES, SNES, GB, GBC, GBA, SMS, GG,
@@ -56,7 +62,7 @@ launcher — sam zeskanuje bibliotekę.
 ## Budowanie od zera
 
 ```sh
-make test          # testy (120 assertionów)
+make test          # testy (128 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <signal.h>
@@ -516,4 +517,110 @@ int gz_backend_load_dir(const char *dir) {
     }
     closedir(d);
     return loaded;
+}
+
+/* ---------- diagnostyka (--check / scripts) ---------- */
+
+static int chk_append(char *out, size_t cap, size_t *used, const char *fmt, ...) {
+    if (!out || !used || *used + 1 >= cap) return -1;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(out + *used, cap - *used, fmt, ap);
+    va_end(ap);
+    if (w < 0) return -1;
+    if ((size_t)w >= cap - *used) { *used = cap - 1; return -1; }
+    *used += (size_t)w;
+    return 0;
+}
+
+/* Status backendów i rdzeni dla użytkownika: co jest zainstalowane, czego
+ * brakuje i jak to dodać. `cfg` może być NULL (wtedy mapowanie rdzeni z
+ * domyślnego configa nie jest dostępne — linie rdzeni pominą info).
+ * Zwraca liczbę platform bez gotowego emulatora (0 = wszystko gotowe). */
+int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
+    if (!out || !outsz) return -1;
+    out[0] = 0;
+    size_t used = 0;
+    int total = 0, ready = 0;
+
+    gz_backend_probe_all();
+    chk_append(out, outsz, &used,
+               "=== GameHub Zero — diagnostyka emulatorów ===\n");
+
+    for (size_t i = 0; i < gz_backend_count(); i++) {
+        const gz_backend *b = gz_backend_at(i);
+
+        if (!b->exe) {
+            chk_append(out, outsz, &used, "[%-8s] —     %s (binarka z pliku gry)\n",
+                       b->id, b->name);
+        } else if (b->available) {
+            chk_append(out, outsz, &used, "[%-8s] OK    %s%s%s\n",
+                       b->id, b->resolved,
+                       b->version[0] ? "  " : "", b->version);
+        } else if (b->custom) {
+            chk_append(out, outsz, &used, "[%-8s] BRAK  %s (nie znaleziono: %s)\n",
+                       b->id, b->name, b->exe);
+        } else {
+            chk_append(out, outsz, &used,
+                       "[%-8s] BRAK  → zainstaluj: sudo apt install %s\n",
+                       b->id, b->id);
+        }
+
+        /* pokrywane platformy */
+        char plats[256];
+        size_t pu = 0;
+        plats[0] = 0;
+        for (const char **p = b->platforms; p && *p; p++) {
+            if (pu) chk_append(plats, sizeof plats, &pu, ",");
+            chk_append(plats, sizeof plats, &pu, "%s", *p);
+        }
+        chk_append(out, outsz, &used, "          pokrywa: %s\n", plats);
+
+        /* gotowość per platforma */
+        for (const char **p = b->platforms; p && *p; p++) {
+            total++;
+            if (b->exe && !b->available) continue; /* brak backendu = brak gotowości */
+
+            if (!strcmp(b->id, "retroarch")) {
+                const char *core = cfg ? gz_core_for_platform(cfg, *p) : NULL;
+                if (!core) {
+                    chk_append(out, outsz, &used,
+                               "          %-7s BRAK rdzenia (config: backends.cores.%s)\n",
+                               *p, *p);
+                    continue;
+                }
+                const char *cd = gz_core_dir();
+                if (!cd) {
+                    chk_append(out, outsz, &used,
+                               "          %-7s BRAK katalogu rdzeni (szukam %s.so)\n",
+                               *p, core);
+                    continue;
+                }
+                char cpath[1100];
+                snprintf(cpath, sizeof cpath, "%s/%s.so", cd, core);
+                if (access(cpath, R_OK) == 0) {
+                    ready++;
+                    chk_append(out, outsz, &used,
+                               "          %-7s rdzeń OK (%s.so)\n", *p, core);
+                } else {
+                    chk_append(out, outsz, &used,
+                               "          %-7s BRAK rdzenia %s → docs/emulators.md\n",
+                               *p, cpath);
+                }
+                const char *bi = gz_recommended_bios(*p);
+                if (bi)
+                    chk_append(out, outsz, &used, "          %-7s BIOS (info): %s\n",
+                               *p, bi);
+            } else {
+                ready++;
+            }
+        }
+    }
+
+    chk_append(out, outsz, &used, "\nRazem: gotowe %d/%d platform", ready, total);
+    if (ready < total) chk_append(out, outsz, &used, ", braki: %d", total - ready);
+    chk_append(out, outsz, &used,
+               "\nInstalacja: scripts/install_emulators.sh  |  "
+               "szczegóły: docs/emulators.md\n");
+    return total - ready;
 }

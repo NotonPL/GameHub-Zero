@@ -3,6 +3,9 @@
 #include "core/gz_log.h"
 #include "core/gz_scanner.h"
 #include "core/gz_watch.h"
+#include "core/gz_backend.h"
+#include "core/gz_config.h"
+#include "core/gz_paths.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +25,8 @@ static void usage(const char *argv0) {
            "  --sim DIR     tryb symulacji: klatki BMP do DIR, klawisze ze stdin\n"
            "                (linie: 'key <akcja>', 'wait <ms>', 'quit')\n"
            "  --no-scan     nie skanuj gier przy starcie\n"
+           "  --check       diagnostyka: które emulatory/rdzenie są zainstalowane\n"
+           "                (0 = wszystko gotowe, 1 = są braki)\n"
            "  -v, --version wersja\n"
            "  -h, --help    pomoc\n",
            GZ_VERSION, argv0);
@@ -161,8 +166,30 @@ static int run_live(gz_app *a) {
     return 0;
 }
 
+/* Tryb --check: diagnostyka emulatorów bez otwierania UI/bazy. */
+static int run_check(void) {
+    gz_paths paths;
+    if (gz_paths_init(&paths) != 0) {
+        fprintf(stderr, "gamehub-zero: brak $HOME / GAMEHUB_HOME\n");
+        return 2;
+    }
+    gz_config cfg;
+    char cfgpath[768];
+    snprintf(cfgpath, sizeof cfgpath, "%s/config.json", paths.config);
+    gz_config_load(&cfg, cfgpath);
+    char bdir[768];
+    snprintf(bdir, sizeof bdir, "%s/backends", paths.config);
+    gz_backend_load_dir(bdir); /* własne backendy użytkownika też sprawdzamy */
+
+    char buf[8192];
+    int missing = gz_backend_check(&cfg, buf, sizeof buf);
+    fputs(buf, stdout);
+    gz_config_free(&cfg);
+    return missing ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
-    int sim = 0, no_scan = 0;
+    int sim = 0, no_scan = 0, check = 0;
     const char *sim_dir = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -171,6 +198,8 @@ int main(int argc, char **argv) {
             if (i + 1 < argc && argv[i + 1][0] != '-') sim_dir = argv[++i];
         } else if (!strcmp(argv[i], "--no-scan")) {
             no_scan = 1;
+        } else if (!strcmp(argv[i], "--check")) {
+            check = 1;
         } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {
             printf("gamehub-zero %s\n", GZ_VERSION);
             return 0;
@@ -185,6 +214,8 @@ int main(int argc, char **argv) {
     }
 
     if (sim && !sim_dir) sim_dir = "sim-frames";
+
+    if (check) return run_check();
 
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);

@@ -54,4 +54,8 @@ const char *gz_recommended_bios(const char *platform);
 /* Katalog rdzeni libretro (szukany w znanych miejscach). */
 const char *gz_core_dir(void);
 
+/* Diagnostyka do --check: status backendów, rdzeni i BIOS. Wypisuje tekst
+ * do `out`, zwraca liczbę platform bez gotowego emulatora (0 = komplet). */
+int gz_backend_check(const gz_config *cfg, char *out, size_t outsz);
+
 #endif

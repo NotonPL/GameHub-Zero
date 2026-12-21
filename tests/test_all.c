@@ -537,6 +537,26 @@ static void test_runner(void) {
     unlink(log);
 }
 
+/* ---------- diagnostyka --check ---------- */
+static void test_check(void) {
+    char dir[] = "/tmp/gz-check-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "check: mkdtemp");
+    char p[300];
+    snprintf(p, sizeof p, "%s/config.json", dir);
+    gz_config c;
+    CHECK(gz_config_load(&c, p) == 0, "check: cfg");
+
+    char buf[8192];
+    int r = gz_backend_check(&c, buf, sizeof buf);
+    CHECK(r >= 0, "check: wynik liczbowy");
+    CHECK(strstr(buf, "retroarch") != NULL, "check: linia retroarch");
+    CHECK(strstr(buf, "dosbox") != NULL, "check: linia dosbox");
+    CHECK(strstr(buf, "scummvm") != NULL, "check: linia scummvm");
+    CHECK(strstr(buf, "Razem") != NULL, "check: podsumowanie");
+    CHECK(strstr(buf, "docs/emulators.md") != NULL, "check: wskazowka docs");
+    gz_config_free(&c);
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -548,6 +568,7 @@ int main(void) {
     test_input();
     test_render();
     test_backend();
+    test_check();
     test_watch();
     test_runner();
     printf("Wynik: %d OK, %d FAIL\n", g_ok, g_fail);
