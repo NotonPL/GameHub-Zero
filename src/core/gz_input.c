@@ -2,6 +2,7 @@
 #include "gz_util.h"
 #include "gz_log.h"
 #include "gz_json.h"
+#include "gz_i18n.h"
 
 int gz_input_keycode_from_name(const char *name);
 int gz_input_keyname_from_code(int code, char *out, size_t outsz);
@@ -26,6 +27,8 @@ static const struct { const char *name; gz_action act; } ACTION_NAMES[] = {
     { "f5", GZ_ACT_F5 }, { "f6", GZ_ACT_F6 }, { "f7", GZ_ACT_F7 }, { "f8", GZ_ACT_F8 },
     { "f9", GZ_ACT_F9 }, { "f10", GZ_ACT_F10 }, { "f11", GZ_ACT_F11 }, { "f12", GZ_ACT_F12 },
     { "char", GZ_ACT_CHAR }, { "quit", GZ_ACT_QUIT },
+    /* aliasy skryptów symulatora: fav/favorite = F2 (przełącz ulubione) */
+    { "fav", GZ_ACT_F2 }, { "favorite", GZ_ACT_F2 },
     { NULL, GZ_ACT_NONE }
 };
 
@@ -63,7 +66,7 @@ const char *gz_action_label(gz_action a) {
         case GZ_ACT_F10: return "F10";
         case GZ_ACT_F11: return "F11";
         case GZ_ACT_F12: return "F12";
-        case GZ_ACT_QUIT: return "Wyjście";
+        case GZ_ACT_QUIT: return T("Exit", "Wyjście");
         default: return "";
     }
 }

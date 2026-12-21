@@ -230,15 +230,15 @@ gamehub-zero --check       # 0 = wszystko gotowe, 1 = są braki
 Przykładowy wyjście:
 
 ```
-=== GameHub Zero — diagnostyka emulatorow ===
+=== GameHub Zero — emulator diagnostics ===
 [retroarch] OK    /usr/bin/retroarch 1.19.1
-          pokrywa: nes,snes,gb,gbc,gba,sms,gg,md,ps1
-          nes      rdzen OK (nestopia_libretro.so)
-          snes     BRAK rdzenia /home/u/Games/Config/retroarch/cores/snes9x_libretro.so
-[dosbox  ] BRAK  → zainstaluj: sudo apt install dosbox
-          pokrywa: dos
+          covers: nes,snes,gb,gbc,gba,sms,gg,md,ps1
+          nes      core OK (nestopia_libretro.so)
+          snes     MISSING core /home/u/Games/Config/retroarch/cores/snes9x_libretro.so
+[dosbox  ] MISSING → install: sudo apt install dosbox
+          covers: dos
 ...
-Razem: gotowe 8/12 platform, braki: 4
+Ready: 8/12 platforms, missing: 4
 ```
 
 | Objaw | Przyczyna / naprawa |

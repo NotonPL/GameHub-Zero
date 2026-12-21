@@ -6,6 +6,7 @@
 #include "../core/gz_saves.h"
 #include "../core/gz_perf.h"
 #include "../core/gz_bios.h"
+#include "../core/gz_i18n.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -80,13 +81,17 @@ int gz_app_load_list(gz_app *a) {
 int gz_app_rescan(gz_app *a) {
     gz_scan_list sl;
     if (gz_scan(a->paths.games, &sl) != 0) {
-        gz_app_set_status(a, "Skan nie powiódł się");
+        gz_app_set_status(a, T("Scan failed", "Skan nie powiódł się"));
         return -1;
     }
     gz_library_sync(a->lib, &sl);
     gz_scan_list_free(&sl);
     gz_app_load_list(a);
-    gz_app_set_status(a, "Skan: %zu gier", a->list.len);
+    {
+        char cnt[48];
+        gz_i18n_games(cnt, sizeof cnt, a->list.len);
+        gz_app_set_status(a, "%s%s", T("Scan: ", "Skan: "), cnt);
+    }
     a->need_redraw = 1;
     return 0;
 }
@@ -94,27 +99,28 @@ int gz_app_rescan(gz_app *a) {
 /* ---------------- HOME ---------------- */
 
 typedef struct {
-    const char *label;
+    const char *label;     /* etykieta EN (domyślny język) */
+    const char *label_pl;  /* etykieta PL */
     int kind;        /* 0 = biblioteka z filtrem, 1 = ekran */
     const char *arg; /* platforma lub NULL */
     gz_screen screen;
 } home_item;
 
 static const home_item HOME_ITEMS[] = {
-    { "Wszystkie gry",        0, NULL,          SCR_LIBRARY },
-    { "Nintendo",             0, "group:Nintendo", SCR_LIBRARY },
-    { "Sega",                 0, "group:Sega",     SCR_LIBRARY },
-    { "Sony",                 0, "group:Sony",     SCR_LIBRARY },
-    { "Gry DOS",              0, "group:DOS",      SCR_LIBRARY },
-    { "Gry przygodowe",       0, "group:Adventure", SCR_LIBRARY },
-    { "Gry Linux",            0, "group:Linux",    SCR_LIBRARY },
-    { "Ulubione",             0, "fav",             SCR_LIBRARY },
-    { "Ostatnio grane",       0, "recent",          SCR_LIBRARY },
-    { "Emulatory",            1, NULL,              SCR_EMULATORS },
-    { "Kontrolery",           1, NULL,              SCR_INPUTS },
-    { "Wyświetlacz",          1, NULL,              SCR_DISPLAY },
-    { "Ustawienia",           1, NULL,              SCR_SETTINGS },
-    { "Informacje systemowe", 1, NULL,              SCR_SYSTEM },
+    { "All games",         "Wszystkie gry",     0, NULL,          SCR_LIBRARY },
+    { "Nintendo",          "Nintendo",          0, "group:Nintendo", SCR_LIBRARY },
+    { "Sega",              "Sega",              0, "group:Sega",     SCR_LIBRARY },
+    { "Sony",              "Sony",              0, "group:Sony",     SCR_LIBRARY },
+    { "DOS Games",         "Gry DOS",           0, "group:DOS",      SCR_LIBRARY },
+    { "Adventure Games",   "Gry przygodowe",    0, "group:Adventure", SCR_LIBRARY },
+    { "Linux Games",       "Gry Linux",         0, "group:Linux",    SCR_LIBRARY },
+    { "Favorites",         "Ulubione",          0, "fav",             SCR_LIBRARY },
+    { "Recently Played",   "Ostatnio grane",    0, "recent",          SCR_LIBRARY },
+    { "Emulators",         "Emulatory",         1, NULL,              SCR_EMULATORS },
+    { "Controllers",       "Kontrolery",        1, NULL,              SCR_INPUTS },
+    { "Display",           "Wyświetlacz",       1, NULL,              SCR_DISPLAY },
+    { "Settings",          "Ustawienia",        1, NULL,              SCR_SETTINGS },
+    { "System Info",       "Informacje systemowe", 1, NULL,           SCR_SYSTEM },
 };
 #define HOME_COUNT ((int)(sizeof HOME_ITEMS / sizeof HOME_ITEMS[0]))
 
@@ -152,7 +158,7 @@ static void draw_home(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "GameHub Zero", "Enter=Wybierz  Q=Wyjście  F10=System");
+    draw_statusbar(a, "GameHub Zero", T("Enter=Select  Q=Exit  F10=System", "Enter=Wybierz  Q=Wyjście  F10=System"));
 
     int top = GZ_FONT_H * sc + 6;
     int bottom = c->h - (GZ_FONT_H * sc + 6) - 4;
@@ -175,12 +181,15 @@ static void draw_home(gz_app *a) {
             gz_vline(c, 0, y, rh - 1, C_ACC);
         }
         char line[96];
-        if (idx == 0)
-            snprintf(line, sizeof line, "%s  (%d gier)", HOME_ITEMS[idx].label, st.total);
-        else if (idx == 7)
-            snprintf(line, sizeof line, "%s  (%d)", HOME_ITEMS[idx].label, st.favorites);
+        const char *lab = T(HOME_ITEMS[idx].label, HOME_ITEMS[idx].label_pl);
+        if (idx == 0) {
+            char cnt[48];
+            gz_i18n_games(cnt, sizeof cnt, (size_t)st.total);
+            snprintf(line, sizeof line, "%s  (%s)", lab, cnt);
+        } else if (idx == 7)
+            snprintf(line, sizeof line, "%s  (%d)", lab, st.favorites);
         else
-            snprintf(line, sizeof line, "%s", HOME_ITEMS[idx].label);
+            snprintf(line, sizeof line, "%s", lab);
         gz_draw_text_clip(c, 10, y + 3, c->w - 16, line,
                           idx == a->home_sel ? C_FG : C_DIM, sc);
     }
@@ -193,16 +202,17 @@ static void draw_library(gz_app *a) {
     int sc = font_scale(a);
     int rh = row_h(a);
     char title[96];
-    if (a->filter_fav) snprintf(title, sizeof title, "Ulubione (%zu)", a->list.len);
-    else if (a->filter_recent) snprintf(title, sizeof title, "Ostatnio grane (%zu)", a->list.len);
+    if (a->filter_fav) snprintf(title, sizeof title, T("Favorites (%zu)", "Ulubione (%zu)"), a->list.len);
+    else if (a->filter_recent) snprintf(title, sizeof title, T("Recently played (%zu)", "Ostatnio grane (%zu)"), a->list.len);
     else if (a->filter_group[0])
         snprintf(title, sizeof title, "%s (%zu)", a->filter_group, a->list.len);
     else if (a->filter_platform[0])
         snprintf(title, sizeof title, "%s (%zu)",
                  gz_platform_display_name(a->filter_platform), a->list.len);
-    else snprintf(title, sizeof title, "Wszystkie gry (%zu)", a->list.len);
+    else snprintf(title, sizeof title, "%s (%zu)",
+                 T("All games", "Wszystkie gry"), a->list.len);
 
-    draw_statusbar(a, title, "Enter=Szczegóły  Esc=Wstecz  F2=Ulubione");
+    draw_statusbar(a, title, T("Enter=Details  Esc=Back  F2=Favorite", "Enter=Szczegóły  Esc=Wstecz  F2=Ulubione"));
 
     int top = GZ_FONT_H * sc + 6;
     int bottom = c->h - (GZ_FONT_H * sc + 6) - 4;
@@ -215,8 +225,8 @@ static void draw_library(gz_app *a) {
     if (a->sel >= visible) scroll = a->sel - visible + 1;
 
     if (a->list.len == 0) {
-        gz_draw_text(c, 10, top + 8, "Brak gier. Umow pliki w ~/Games/.", C_DIM, sc);
-        gz_draw_text(c, 10, top + 8 + rh, "Uruchom skan: Ustawienia -> Skanuj.", C_DIM, sc);
+        gz_draw_text(c, 10, top + 8, T("No games. Put files in ~/Games/.", "Brak gier. Umieść pliki w ~/Games/."), C_DIM, sc);
+        gz_draw_text(c, 10, top + 8 + rh, T("Run a scan: Settings -> Scan now.", "Uruchom skan: Ustawienia -> Skanuj."), C_DIM, sc);
         return;
     }
 
@@ -232,7 +242,7 @@ static void draw_library(gz_app *a) {
         char line[160];
         snprintf(line, sizeof line, "%s%s%s%s", g->name,
                  g->favorite ? " *" : "",
-                 g->missing ? " [brak]" : "",
+                 g->missing ? T(" [missing]", " [brak]") : "",
                  g->play_count ? "" : "");
         int name_w = gz_draw_text_clip(c, 10, y + 3, c->w - 70, line,
                                        idx == a->sel ? C_FG : C_FG, sc);
@@ -269,20 +279,30 @@ static void draw_detail(gz_app *a) {
     int sc = font_scale(a);
     int rh = row_h(a);
     const gz_game *g = detail_game(a);
-    draw_statusbar(a, g ? g->name : "Szczegóły",
-                   "Enter=Działaj  ←→=Zmień  Esc=Wstecz");
+    draw_statusbar(a, g ? g->name : T("Details", "Szczegóły"),
+                   T("Enter=Run  ←→=Change  Esc=Back", "Enter=Działaj  ←→=Zmień  Esc=Wstecz"));
     if (!g) {
-        gz_draw_text(c, 10, 30, "Nie znaleziono gry.", C_DIM, sc);
+        gz_draw_text(c, 10, 30, T("Game not found.", "Nie znaleziono gry."), C_DIM, sc);
         return;
     }
     int y = GZ_FONT_H * sc + 6;
     char info[200];
-    snprintf(info, sizeof info, "Platforma: %s   Odpalenia: %d   Ostatnio: %s",
-             gz_platform_display_name(g->platform), g->play_count,
-             g->last_played ? "tak" : "—");
+    /* linia A: platforma + licznik (mieści się nawet z długą nazwą) */
+    snprintf(info, sizeof info, T("Platform: %s  Plays: %d",
+                                  "Platforma: %s  Odpalenia: %d"),
+             gz_platform_display_name(g->platform), g->play_count);
     gz_draw_text_clip(c, 4, y, c->w - 8, info, C_DIM, sc);
     y += rh;
-    snprintf(info, sizeof info, "Plik: %s", g->path);
+    /* linia B: ostatnie granie + plik (ścieżka przycinana od przodu,
+     * zachowujemy końcówkę z nazwą pliku) */
+    char pth[160];
+    {
+        size_t n = strlen(g->path);
+        if (n <= 21) snprintf(pth, sizeof pth, "%s", g->path);
+        else snprintf(pth, sizeof pth, "...%s", g->path + n - 18);
+    }
+    snprintf(info, sizeof info, T("Last: %s  File: %s", "Ostatnio: %s  Plik: %s"),
+             g->last_played ? T("yes", "tak") : "—", pth);
     gz_draw_text_clip(c, 4, y, c->w - 8, info, C_DIM, sc);
     y += rh;
 
@@ -298,13 +318,13 @@ static void draw_detail(gz_app *a) {
         char line[140];
         switch (i) {
             case 0:
-                snprintf(line, sizeof line, "Uruchom gre");
+                snprintf(line, sizeof line, T("Run game", "Uruchom grę"));
                 break;
             case 1:
-                snprintf(line, sizeof line, "Ulubione: %s", g->favorite ? "TAK" : "nie");
+                snprintf(line, sizeof line, T("Favorite: %s", "Ulubione: %s"), g->favorite ? T("YES", "TAK") : T("no", "nie"));
                 break;
             case 2:
-                snprintf(line, sizeof line, "Platforma: %s",
+                snprintf(line, sizeof line, T("Platform: %s", "Platforma: %s"),
                          gz_platform_display_name(g->platform));
                 break;
             case 3:
@@ -313,10 +333,10 @@ static void draw_detail(gz_app *a) {
                          (pick ? pick : "auto"));
                 break;
             case 4:
-                snprintf(line, sizeof line, "Kopia zapisow (backup)");
+                snprintf(line, sizeof line, T("Backup saves", "Kopia zapisów"));
                 break;
             default:
-                snprintf(line, sizeof line, "Wstecz");
+                snprintf(line, sizeof line, T("Back", "Wstecz"));
         }
         gz_draw_text_clip(c, 10, ry + 3, c->w - 16, line,
                           i == a->detail_row ? C_FG : C_DIM, sc);
@@ -348,7 +368,7 @@ static void detail_action(gz_app *a, int row, int dir) {
             int fav = !g->favorite;
             gz_library_set_favorite(a->lib, g->id, fav);
             gz_app_load_list(a);
-            gz_app_set_status(a, fav ? "Dodano do ulubionych" : "Usunięto z ulubionych");
+            gz_app_set_status(a, fav ? T("Added to favorites", "Dodano do ulubionych") : T("Removed from favorites", "Usunięto z ulubionych"));
             break;
         }
         case 2: {
@@ -361,7 +381,7 @@ static void detail_action(gz_app *a, int row, int dir) {
                   (int)(sizeof PLATFORM_CYCLE / sizeof *PLATFORM_CYCLE - 1);
             gz_library_assign(a->lib, g->id, PLATFORM_CYCLE[idx], NULL);
             gz_app_load_list(a);
-            gz_app_set_status(a, "Platforma: %s",
+            gz_app_set_status(a, T("Platform: %s", "Platforma: %s"),
                               gz_platform_display_name(PLATFORM_CYCLE[idx]));
             break;
         }
@@ -390,7 +410,7 @@ static void detail_action(gz_app *a, int row, int dir) {
         }
         case 4: {
             int n = gz_saves_backup(g->platform, g->name);
-            gz_app_set_status(a, "Backup: %d plikow", n);
+            gz_app_set_status(a, T("Backup: %d files", "Backup: %d plików"), n);
             break;
         }
         case 5:
@@ -406,7 +426,7 @@ static void draw_session(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "W toku", "Esc=Zakoncz gre (2x)  Enter=Anuluj");
+    draw_statusbar(a, T("Running", "W toku"), T("Esc=Stop game (2x)  Enter=Cancel", "Esc=Zakończ grę (2x)  Enter=Anuluj"));
 
     int y = GZ_FONT_H * sc + 8;
     gz_draw_text_clip(c, 6, y, c->w - 12, a->session_game, C_ACC, sc);
@@ -415,25 +435,25 @@ static void draw_session(gz_app *a) {
     time_t now = time(NULL);
     long elapsed = a->session_start_s ? (long)(now - a->session_start_s) : 0;
     char l1[128];
-    snprintf(l1, sizeof l1, "Czas: %ld:%02ld", elapsed / 60, elapsed % 60);
+    snprintf(l1, sizeof l1, T("Time: %ld:%02ld", "Czas: %ld:%02ld"), elapsed / 60, elapsed % 60);
     gz_draw_text(c, 6, y, l1, C_FG, sc);
     y += rh;
 
     gz_perf_sample ps;
     gz_perf_read(&ps);
     char l2[128];
-    snprintf(l2, sizeof l2, "RAM wolne: %ld MB   CPU: %.0f%%",
+    snprintf(l2, sizeof l2, T("RAM free: %ld MB   CPU: %.0f%%", "RAM wolne: %ld MB   CPU: %.0f%%"),
              ps.mem_avail_kb / 1024, ps.cpu_percent);
     gz_draw_text_clip(c, 6, y, c->w - 12, l2, C_DIM, sc);
     y += rh;
-    snprintf(l2, sizeof l2, "Ekran: %s", gz_display_state_name(&a->disp));
+    snprintf(l2, sizeof l2, T("Screen: %s", "Ekran: %s"), gz_display_state_name(&a->disp));
     gz_draw_text(c, 6, y, l2, a->disp.hdmi_connected ? C_OK : C_DIM, sc);
     y += rh * 2;
 
     if (a->confirm_stop) {
         gz_fill_rect(c, 6, y, c->w - 12, rh + 6, C_SEL);
         gz_draw_text_clip(c, 10, y + 3, c->w - 20,
-                          "Esc jeszcze raz = koniec gry", C_WARN, sc);
+                          T("Esc again = quit game", "Esc jeszcze raz = koniec gry"), C_WARN, sc);
     } else if (a->status_ttl_s > 0 && a->status[0]) {
         gz_draw_text_clip(c, 6, y, c->w - 12, a->status, C_WARN, sc);
     }
@@ -445,7 +465,7 @@ static void draw_emulators(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "Emulatory", "Enter=Odswiez  Esc=Wstecz");
+    draw_statusbar(a, T("Emulators", "Emulatory"), T("Enter=Refresh  Esc=Back", "Enter=Odśwież  Esc=Wstecz"));
 
     size_t n = gz_backend_count();
     int top = GZ_FONT_H * sc + 6;
@@ -463,7 +483,7 @@ static void draw_emulators(gz_app *a) {
             gz_vline(c, 0, y, rh + 3, C_ACC);
         }
         char l1[140];
-        snprintf(l1, sizeof l1, "%s — %s", b->name, b->available ? "OK" : "BRAK");
+        snprintf(l1, sizeof l1, "%s — %s", b->name, b->available ? "OK" : T("MISSING", "BRAK"));
         gz_draw_text_clip(c, 8, y + 1, c->w - 16, l1,
                           b->available ? C_OK : C_WARN, sc);
         char l2[160];
@@ -471,7 +491,7 @@ static void draw_emulators(gz_app *a) {
             snprintf(l2, sizeof l2, "%s %s", b->resolved,
                      b->version[0] ? b->version : "");
         else
-            snprintf(l2, sizeof l2, "Instalacja: apt install %s", b->exe ? b->exe : "?");
+            snprintf(l2, sizeof l2, T("Install: apt install %s", "Instalacja: apt install %s"), b->exe ? b->exe : "?");
         gz_draw_text_clip(c, 8, y + 1 + GZ_FONT_H * sc + 2, c->w - 16, l2, C_DIM, sc);
     }
 }
@@ -482,27 +502,27 @@ static void draw_inputs(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "Kontrolery", "Esc=Wstecz  F4=Zapisz keymap");
+    draw_statusbar(a, T("Controllers", "Kontrolery"), T("Esc=Back  F4=Save keymap", "Esc=Wstecz  F4=Zapisz keymap"));
 
     int y = GZ_FONT_H * sc + 6;
     gz_draw_text_clip(c, 6, y, c->w - 12,
-                      a->input.fd >= 0 ? a->input.devname : "Brak klawiatury evdev",
+                      a->input.fd >= 0 ? a->input.devname : T("No evdev keyboard", "Brak klawiatury evdev"),
                       a->input.fd >= 0 ? C_OK : C_WARN, sc);
     y += rh;
     char l[160];
     if (a->input.fd >= 0) {
-        snprintf(l, sizeof l, "Urządzenie: %s", a->input.devpath);
+        snprintf(l, sizeof l, T("Device: %s", "Urządzenie: %s"), a->input.devpath);
         gz_draw_text_clip(c, 6, y, c->w - 12, l, C_DIM, sc);
     } else {
-        snprintf(l, sizeof l, "Urządzenie: (symulacja --sim / stdin)");
+        snprintf(l, sizeof l, T("Device: (simulation --sim / stdin)", "Urządzenie: (symulacja --sim / stdin)"));
         gz_draw_text_clip(c, 6, y, c->w - 12, l, C_DIM, sc);
     }
     y += rh + 4;
 
-    gz_draw_text(c, 6, y, "Wykryte wejścia:", C_FG, sc);
+    gz_draw_text(c, 6, y, T("Detected inputs:", "Wykryte wejścia:"), C_FG, sc);
     y += rh;
     if (a->input.ndev == 0) {
-        gz_draw_text(c, 10, y, "(brak)", C_DIM, sc);
+        gz_draw_text(c, 10, y, T("(none)", "(brak)"), C_DIM, sc);
         y += rh;
     }
     for (int i = 0; i < a->input.ndev && y < c->h - 2 * rh; i++) {
@@ -515,10 +535,10 @@ static void draw_inputs(gz_app *a) {
     }
     if (y + rh < c->h - (GZ_FONT_H * sc + 6)) {
         gz_draw_text_clip(c, 6, y, c->w - 12,
-                          "Mapowanie: ~/Games/Config/keymap.json", C_DIM, sc);
+                          T("Keymap: ~/Games/Config/keymap.json", "Mapowanie: ~/Games/Config/keymap.json"), C_DIM, sc);
         y += rh;
         gz_draw_text_clip(c, 6, y, c->w - 12,
-                          "Pady USB/BT: obsluzone w ETAP 5", C_DIM, sc);
+                          T("USB/BT gamepads: stage 5", "Pady USB/BT: obsłuzone w ETAP 5"), C_DIM, sc);
     }
 }
 
@@ -534,11 +554,11 @@ static void draw_display(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "Wyświetlacz", "Enter/←→=Zmień  Esc=Wstecz");
+    draw_statusbar(a, T("Display", "Wyświetlacz"), T("Enter/←→=Change  Esc=Back", "Enter/←→=Zmień  Esc=Wstecz"));
 
     int y = GZ_FONT_H * sc + 6;
     char l[160];
-    snprintf(l, sizeof l, "Stan: %s", gz_display_state_name(&a->disp));
+    snprintf(l, sizeof l, T("State: %s", "Stan: %s"), gz_display_state_name(&a->disp));
     gz_draw_text(c, 6, y, l, a->disp.hdmi_connected ? C_OK : C_DIM, sc);
     y += rh;
     if (a->disp.nconn > 0) {
@@ -556,14 +576,14 @@ static void draw_display(gz_app *a) {
     const char *aspect = gz_config_str(&a->cfg, "display.aspect", "correct");
 
     char rows[DISP_ROWS][80];
-    snprintf(rows[0], sizeof rows[0], "Tryb: %s", mode);
-    snprintf(rows[1], sizeof rows[1], "Polityka HDMI: %s", loss);
-    snprintf(rows[2], sizeof rows[2], "Skalowanie: %s", scale);
-    snprintf(rows[3], sizeof rows[3], "Proporcje: %s", aspect);
+    snprintf(rows[0], sizeof rows[0], T("Mode: %s", "Tryb: %s"), mode);
+    snprintf(rows[1], sizeof rows[1], T("HDMI policy: %s", "Polityka HDMI: %s"), loss);
+    snprintf(rows[2], sizeof rows[2], T("Scaling: %s", "Skalowanie: %s"), scale);
+    snprintf(rows[3], sizeof rows[3], T("Aspect: %s", "Proporcje: %s"), aspect);
     snprintf(rows[4], sizeof rows[4], "Panel: %dx%d %dbpp",
              gz_display_w(&a->disp), gz_display_h(&a->disp), a->disp.fb_bpp);
     snprintf(rows[5], sizeof rows[4],
-             "Uwaga: przełączanie HDMI testowane w ETAP 4");
+             T("Note: HDMI switching tested in stage 4", "Uwaga: przełączanie HDMI testowane w ETAP 4"));
 
     for (int i = 0; i < DISP_ROWS; i++) {
         int ry = y + i * rh;
@@ -579,30 +599,39 @@ static void draw_display(gz_app *a) {
 
 /* ---------------- SETTINGS ---------------- */
 
-#define SET_ROWS 7
+#define SET_ROWS 8
 
 static void draw_settings(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "Ustawienia", "Enter/←→=Zmień  Esc=Wstecz");
+    draw_statusbar(a, T("Settings", "Ustawienia"), T("Enter/←→=Change  Esc=Back",
+                                                     "Enter/←→=Zmień  Esc=Wstecz"));
 
     int y = GZ_FONT_H * sc + 6;
     char rows[SET_ROWS][88];
-    snprintf(rows[0], sizeof rows[0], "Skanuj gry przy starcie: %s",
-             gz_config_int(&a->cfg, "scan_on_start", 1) ? "TAK" : "nie");
-    snprintf(rows[1], sizeof rows[1], "Limit FPS: %s",
+    snprintf(rows[0], sizeof rows[0], T("Scan games at startup: %s",
+                                        "Skanuj gry przy starcie: %s"),
+             gz_config_int(&a->cfg, "scan_on_start", 1) ? T("yes", "tak")
+                                                        : T("no", "nie"));
+    snprintf(rows[1], sizeof rows[1], T("FPS limit: %s", "Limit FPS: %s"),
              gz_config_int(&a->cfg, "performance.fps_limit", 0) == 0 ?
-             "bez limitu" : (gz_config_int(&a->cfg, "performance.fps_limit", 0) == 30 ?
-             "30" : "60"));
+             T("unlimited", "bez limitu") :
+             (gz_config_int(&a->cfg, "performance.fps_limit", 0) == 30 ? "30" : "60"));
     snprintf(rows[2], sizeof rows[2], "VSync: %s",
-             gz_config_int(&a->cfg, "performance.vsync", 0) ? "TAK" : "nie");
-    snprintf(rows[3], sizeof rows[3], "Bufor audio: %d",
+             gz_config_int(&a->cfg, "performance.vsync", 0) ? T("yes", "tak")
+                                                            : T("no", "nie"));
+    snprintf(rows[3], sizeof rows[3], T("Audio buffer: %d", "Bufor audio: %d"),
              gz_config_int(&a->cfg, "performance.audio_buffer", 1024));
-    snprintf(rows[4], sizeof rows[4], "Statystyki na panelu: %s",
-             gz_config_int(&a->cfg, "performance.show_stats", 1) ? "TAK" : "nie");
-    snprintf(rows[5], sizeof rows[5], "Skanuj teraz (Enter)");
-    snprintf(rows[6], sizeof rows[6], "Zapisz config (Enter)");
+    snprintf(rows[4], sizeof rows[4], T("Stats on panel: %s",
+                                        "Statystyki na panelu: %s"),
+             gz_config_int(&a->cfg, "performance.show_stats", 1) ? T("yes", "tak")
+                                                                 : T("no", "nie"));
+    snprintf(rows[5], sizeof rows[5], "%s: %s", T("Language", "Język"),
+             !strcmp(gz_config_str(&a->cfg, "ui.language", "en"), "pl")
+                 ? "Polski" : "English");
+    snprintf(rows[6], sizeof rows[6], T("Scan now (Enter)", "Skanuj teraz (Enter)"));
+    snprintf(rows[7], sizeof rows[7], T("Save config (Enter)", "Zapisz config (Enter)"));
 
     for (int i = 0; i < SET_ROWS; i++) {
         int ry = y + i * rh;
@@ -622,7 +651,7 @@ static void draw_system(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "Informacje systemowe", "Esc=Wstecz");
+    draw_statusbar(a, T("System Info", "Informacje systemowe"), T("Esc=Back", "Esc=Wstecz"));
 
     struct utsname un;
     uname(&un);
@@ -660,16 +689,17 @@ static void draw_system(gz_app *a) {
     int y = GZ_FONT_H * sc + 6;
     char l[200];
     const char *lines[9];
-    lines[0] = "GameHub Zero " GZ_VERSION " (ETAP 2)";
+    lines[0] = T("GameHub Zero " GZ_VERSION " (stage 2)",
+                 "GameHub Zero " GZ_VERSION " (ETAP 2)");
     lines[1] = lines[2] = lines[3] = lines[4] = lines[5] = lines[6] = lines[7] = NULL;
     lines[8] = NULL;
     char b_cpu[96], b_mem[96], b_up[96], b_st[96], b_g[96], b_os[96];
     snprintf(b_cpu, sizeof b_cpu, "CPU: %s", cpu);
-    snprintf(b_mem, sizeof b_mem, "RAM: %ld / %ld MB wolnych",
+    snprintf(b_mem, sizeof b_mem, T("RAM: %ld / %ld MB free", "RAM: %ld / %ld MB wolnych"),
              ps.mem_avail_kb / 1024, ps.mem_total_kb / 1024);
     snprintf(b_up, sizeof b_up, "Uptime: %lds   Load: %.2f", ps.uptime_s, ps.cpu_1m);
-    snprintf(b_st, sizeof b_st, "Dysk ~/Games: %ld MB wolnych", free_mb);
-    snprintf(b_g, sizeof b_g, "Gry: %d (ulubione %d, brakujace %d, skan %lld)",
+    snprintf(b_st, sizeof b_st, T("Disk ~/Games: %ld MB free", "Dysk ~/Games: %ld MB wolnych"), free_mb);
+    snprintf(b_g, sizeof b_g, T("Games: %d (favorites %d, missing %d, scan %lld)", "Gry: %d (ulubione %d, brakujące %d, skan %lld)"),
              st.total, st.favorites, st.missing, (long long)st.last_scan);
     snprintf(b_os, sizeof b_os, "OS: %s %s %s", un.sysname, un.release, un.machine);
     lines[1] = b_cpu; lines[2] = b_mem; lines[3] = b_up;
@@ -698,7 +728,7 @@ static void draw_dialog(gz_app *a) {
     gz_draw_text_clip(c, x + 6, y + 6, w - 12, a->dialog_title, C_ACC, sc);
     gz_draw_text_clip(c, x + 6, y + 6 + rh + 4, w - 12, a->dialog_text, C_FG, sc);
     gz_draw_text_clip(c, x + 6, y + 6 + 2 * (rh + 4), w - 12,
-                      "Esc / Enter = zamknij", C_DIM, sc);
+                      T("Esc / Enter = close", "Esc / Enter = zamknij"), C_DIM, sc);
 }
 
 static int g_dialog_open = 0;
@@ -728,20 +758,20 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
     if (!g) return;
     const char *bid = gz_backend_pick(g->platform, g->backend, &a->cfg);
     if (!bid) {
-        gz_app_dialog(a, "Brak backendu",
-                      "Platforma %s nie ma przypisanego emulatora.",
+        gz_app_dialog(a, T("No backend", "Brak backendu"),
+                      T("Platform %s has no assigned emulator.", "Platforma %s nie ma przypisanego emulatora."),
                       gz_platform_display_name(g->platform));
         g_dialog_open = 1;
         return;
     }
     gz_backend *b = gz_backend_by_id(bid);
     if (!b) {
-        gz_app_dialog(a, "Brak backendu", "Nieznany backend: %s", bid);
+        gz_app_dialog(a, T("No backend", "Brak backendu"), T("Unknown backend: %s", "Nieznany backend: %s"), bid);
         g_dialog_open = 1;
         return;
     }
     if (b->exe && !b->available) {
-        gz_app_dialog(a, "Brak emulatora", "%s: apt install %s", b->name, b->exe);
+        gz_app_dialog(a, T("No emulator", "Brak emulatora"), "%s: apt install %s", b->name, b->exe);
         g_dialog_open = 1;
         return;
     }
@@ -753,16 +783,28 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
     if (gz_backend_build_argv(b, g->path, g->platform, g->name, &a->cfg, &argv) != 0 ||
         argv.len == 0) {
         gz_strlist_free(&argv);
-        gz_app_dialog(a, "Błąd", "Nie udało się zbudować linii uruchomienia.");
+        gz_app_dialog(a, T("Error", "Błąd"), T("Could not build the launch command line.", "Nie udało się zbudować linii uruchomienia."));
         g_dialog_open = 1;
         return;
     }
 
     char logp[1024];
     gz_session_log_path(g->name, logp, sizeof logp);
-    if (gz_session_start(&a->session, &argv, NULL, logp) != 0) {
+    /* cwd = katalog gry (gry z relatywnymi ścieżkami typu data/ szukają
+     * zasobów obok binarki — fix z testu ccleste) */
+    char cwd[1024];
+    if (gz_is_dir(g->path)) {
+        snprintf(cwd, sizeof cwd, "%s", g->path);
+    } else {
+        snprintf(cwd, sizeof cwd, "%s", g->path);
+        char *slash = strrchr(cwd, '/');
+        if (slash && slash != cwd) *slash = 0;
+        else if (slash) slash[1] = 0;      /* plik w korzeniu: "/" */
+        else snprintf(cwd, sizeof cwd, ".");
+    }
+    if (gz_session_start(&a->session, &argv, cwd, logp) != 0) {
         gz_strlist_free(&argv);
-        gz_app_dialog(a, "Błąd", "Nie udało się uruchomić procesu.");
+        gz_app_dialog(a, T("Error", "Błąd"), T("Could not start the process.", "Nie udało się uruchomić procesu."));
         g_dialog_open = 1;
         return;
     }
@@ -799,7 +841,7 @@ static void open_library(gz_app *a, const home_item *it) {
 static void session_stop(gz_app *a) {
     gz_session_stop(&a->session, 3000);
     gz_session_free(&a->session);
-    gz_app_set_status(a, "Gra zakonczona");
+    gz_app_set_status(a, T("Game finished", "Gra zakończona"));
     a->screen = a->detail_id ? SCR_DETAIL : SCR_LIBRARY;
     a->confirm_stop = 0;
     gz_app_load_list(a);
@@ -824,7 +866,7 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
             if (a->confirm_stop) session_stop(a);
             else {
                 a->confirm_stop = 1;
-                gz_app_set_status(a, "Esc jeszcze raz aby zakonczyc");
+                gz_app_set_status(a, T("Esc again to exit", "Esc jeszcze raz aby zakończyć"));
             }
         } else if (act == GZ_ACT_ENTER) {
             a->confirm_stop = 0;
@@ -911,7 +953,7 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
             else if (act == GZ_ACT_BACK) { a->screen = SCR_HOME; a->need_redraw = 1; }
             else if (act == GZ_ACT_ENTER) {
                 gz_backend_probe_all();
-                gz_app_set_status(a, "Odświeżono detekcję");
+                gz_app_set_status(a, T("Detection refreshed", "Odświeżono detekcję"));
             }
             break;
 
@@ -922,9 +964,9 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                 char path[1024];
                 snprintf(path, sizeof path, "%s/%s", a->paths.config, km);
                 if (gz_input_save_keymap(&a->input, path) == 0)
-                    gz_app_set_status(a, "Zapisano keymap: %s", path);
+                    gz_app_set_status(a, T("Keymap saved: %s", "Zapisano keymap: %s"), path);
                 else
-                    gz_app_set_status(a, "Błąd zapisu keymap");
+                    gz_app_set_status(a, T("Keymap save failed", "Błąd zapisu keymap"));
             }
             break;
 
@@ -996,14 +1038,24 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                         gz_config_set_int(&a->cfg, "performance.show_stats", v);
                         break;
                     }
-                    case 5:
+                    case 5: {
+                        /* język: en ↔ pl, działa natychmiast (zapis przy
+                         * "Save config" jak pozostałe ustawienia) */
+                        const char *cur = gz_config_str(&a->cfg, "ui.language", "en");
+                        const char *next = !strcmp(cur, "pl") ? "en" : "pl";
+                        gz_config_set_str(&a->cfg, "ui.language", next);
+                        gz_i18n_set(next);
+                        break;
+                    }
+                    case 6:
                         gz_app_rescan(a);
                         break;
-                    case 6:
+                    case 7:
                         if (gz_config_save(&a->cfg) == 0)
-                            gz_app_set_status(a, "Zapisano config");
+                            gz_app_set_status(a, T("Config saved", "Zapisano config"));
                         else
-                            gz_app_set_status(a, "Błąd zapisu config");
+                            gz_app_set_status(a, T("Config save failed",
+                                                   "Błąd zapisu config"));
                         break;
                 }
                 a->need_redraw = 1;
@@ -1031,7 +1083,7 @@ void gz_app_tick(gz_app *a) {
     if (a->session.active) {
         int r = gz_session_poll(&a->session);
         if (r == 1) {
-            gz_app_set_status(a, "Gra zakończona (kod %d)", a->session.exit_status);
+            gz_app_set_status(a, T("Game finished (code %d)", "Gra zakończona (kod %d)"), a->session.exit_status);
             gz_session_free(&a->session);
             if (a->screen == SCR_SESSION) a->screen = SCR_DETAIL;
             gz_app_load_list(a);
@@ -1081,6 +1133,7 @@ int gz_app_init(gz_app *a, int sim_mode, const char *sim_dir, int no_scan) {
     char cfgpath[768];
     snprintf(cfgpath, sizeof cfgpath, "%s/config.json", a->paths.config);
     gz_config_load(&a->cfg, cfgpath);
+    gz_i18n_set(gz_config_str(&a->cfg, "ui.language", "en"));
     /* zapisz domyślny config przy pierwszym starcie */
     if (!a->cfg.loaded) gz_config_save(&a->cfg);
 

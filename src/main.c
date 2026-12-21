@@ -5,6 +5,7 @@
 #include "core/gz_watch.h"
 #include "core/gz_backend.h"
 #include "core/gz_config.h"
+#include "core/gz_i18n.h"
 #include "core/gz_paths.h"
 
 #include <stdio.h>
@@ -20,15 +21,16 @@ static volatile sig_atomic_t g_sig = 0;
 static void on_signal(int sig) { g_sig = sig; }
 
 static void usage(const char *argv0) {
-    printf("GameHub Zero %s — launcher gier dla M5Stack Cardputer Zero / Gh0st OS\n"
-           "Użycie: %s [opcje]\n"
-           "  --sim DIR     tryb symulacji: klatki BMP do DIR, klawisze ze stdin\n"
-           "                (linie: 'key <akcja>', 'wait <ms>', 'quit')\n"
-           "  --no-scan     nie skanuj gier przy starcie\n"
-           "  --check       diagnostyka: które emulatory/rdzenie są zainstalowane\n"
-           "                (0 = wszystko gotowe, 1 = są braki)\n"
-           "  -v, --version wersja\n"
-           "  -h, --help    pomoc\n",
+    printf("GameHub Zero %s — game launcher for M5Stack Cardputer Zero / Gh0st OS\n"
+           "Usage: %s [options]\n"
+           "  --sim DIR     simulation mode: BMP frames to DIR, keys from stdin\n"
+           "                (lines: 'key <action>', 'wait <ms>', 'quit')\n"
+           "  --no-scan     do not scan games at startup\n"
+           "  --check       diagnostics: which emulators/cores are installed\n"
+           "                (0 = all ready, 1 = something missing)\n"
+           "  -v, --version show version\n"
+           "  -h, --help    show this help\n"
+           "Language: English is the default (Settings -> Language -> Polski).\n",
            GZ_VERSION, argv0);
 }
 
@@ -170,13 +172,14 @@ static int run_live(gz_app *a) {
 static int run_check(void) {
     gz_paths paths;
     if (gz_paths_init(&paths) != 0) {
-        fprintf(stderr, "gamehub-zero: brak $HOME / GAMEHUB_HOME\n");
+        fprintf(stderr, "gamehub-zero: missing $HOME / GAMEHUB_HOME\n");
         return 2;
     }
     gz_config cfg;
     char cfgpath[768];
     snprintf(cfgpath, sizeof cfgpath, "%s/config.json", paths.config);
     gz_config_load(&cfg, cfgpath);
+    gz_i18n_set(gz_config_str(&cfg, "ui.language", "en"));
     char bdir[768];
     snprintf(bdir, sizeof bdir, "%s/backends", paths.config);
     gz_backend_load_dir(bdir); /* własne backendy użytkownika też sprawdzamy */
@@ -207,7 +210,7 @@ int main(int argc, char **argv) {
             usage(argv[0]);
             return 0;
         } else {
-            fprintf(stderr, "nieznana opcja: %s\n", argv[i]);
+            fprintf(stderr, "unknown option: %s\n", argv[i]);
             usage(argv[0]);
             return 2;
         }
@@ -225,14 +228,14 @@ int main(int argc, char **argv) {
         /* nie otwieraj prawdziwego framebuffera w symulacji */
         setenv("LV_LINUX_FBDEV_DEVICE", "/dev/gz-sim-no-fb", 1);
         if (gz_mkdirs(sim_dir, 0755) != 0) {
-            fprintf(stderr, "nie można utworzyć katalogu %s\n", sim_dir);
+            fprintf(stderr, "cannot create directory %s\n", sim_dir);
             return 1;
         }
     }
 
     gz_app app;
     if (gz_app_init(&app, sim, sim_dir, no_scan) != 0) {
-        fprintf(stderr, "inicializacja nie powiodła się\n");
+        fprintf(stderr, "initialization failed\n");
         return 1;
     }
 

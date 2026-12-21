@@ -136,16 +136,17 @@ static int is_elf_aarch64(const char *path) {
 
 const char *gz_platform_display_name(const char *id) {
     if (!id) return "Inne";
+    /* Nazwy krótkie — mieszczą się w wierszu 320 px bez ucinania. */
     static const struct { const char *id, *name; } N[] = {
-        { "nes", "Nintendo Entertainment System" }, { "snes", "Super Nintendo" },
+        { "nes", "NES" }, { "snes", "SNES" },
         { "gb", "Game Boy" }, { "gbc", "Game Boy Color" },
-        { "gba", "Game Boy Advance" }, { "nds", "Nintendo DS" },
-        { "sms", "Sega Master System" }, { "gg", "Sega Game Gear" },
-        { "md", "Sega Mega Drive" }, { "ps1", "PlayStation" }, { "psp", "PSP" },
-        { "dos", "DOS" }, { "scummvm", "Przygodowe (ScummVM)" },
-        { "linux", "Linux" }, { "pce", "PC Engine" }, { "ngp", "Neo Geo Pocket" },
+        { "gba", "Game Boy Advance" }, { "nds", "NDS" },
+        { "sms", "Master System" }, { "gg", "Game Gear" },
+        { "md", "Mega Drive" }, { "ps1", "PS1" }, { "psp", "PSP" },
+        { "dos", "DOS" }, { "scummvm", "ScummVM" },
+        { "linux", "Linux" }, { "pce", "PCE" }, { "ngp", "Neo Geo Pocket" },
         { "ws", "WonderSwan" }, { "a2600", "Atari 2600" }, { "a7800", "Atari 7800" },
-        { "lynx", "Atari Lynx" }, { "other", "Inne" }, { "unknown", "Nieznana" },
+        { "lynx", "Atari Lynx" }, { "other", "Other" }, { "unknown", "Unknown" },
         { NULL, NULL }
     };
     for (int i = 0; N[i].id; i++)
@@ -291,6 +292,12 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
                     continue;
                 }
                 continue; /* inne pliki w DOS/ pomijamy */
+            }
+            if (plat && !strcmp(plat, "linux")) {
+                /* w Linux/ tylko wykonywalne ELF aarch64 — pliki danych gry
+                 * (bmp/wav/ogg w podkatalogach) NIE są grami (fix: Linux 31) */
+                if (is_elf_aarch64(path)) add_file(out, path, "linux");
+                continue;
             }
             if (!plat) {
                 for (int i = 0; EXT_RULES[i].ext; i++)

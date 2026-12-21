@@ -1,5 +1,6 @@
 #include "gz_backend.h"
 #include "gz_paths.h"
+#include "gz_i18n.h"
 #include "gz_log.h"
 
 #include <stdio.h>
@@ -29,8 +30,9 @@ static const char *PLAT_LINUX[]    = { "linux", NULL };
 /* Rekomendowane (nie wymagane) pliki BIOS — informacja dla UI, nie blokują startu. */
 const char *gz_recommended_bios(const char *platform) {
     if (platform && (!strcmp(platform, "ps1") || !strcmp(platform, "psx")))
-        return "scph5501.bin (opcjonalny; PCSX ReARMed działa też bez BIOS — HLE)";
-    if (platform && !strcmp(platform, "sms")) return "BIOS SMS (opcjonalny)";
+        return T("scph5501.bin (optional; PCSX ReARMed also works without BIOS — HLE)",
+             "scph5501.bin (opcjonalny; PCSX ReARMed działa też bez BIOS — HLE)");
+    if (platform && !strcmp(platform, "sms")) return T("SMS BIOS (optional)", "BIOS SMS (opcjonalny)");
     return NULL;
 }
 
@@ -42,7 +44,7 @@ static gz_backend BUILTINS[] = {
         .exe_alt = { "/usr/bin/retroarch", "/usr/local/bin/retroarch",
                      "/opt/retroarch/bin/retroarch", NULL },
         .required_bios = NULL,
-        .notes = "Rdzenie libretro: NES, SNES, GB, GBC, GBA, SMS, GG, MD, PS1",
+        .notes = "libretro cores: NES, SNES, GB, GBC, GBA, SMS, GG, MD, PS1",
     },
     {
         .id = "dosbox", .name = "DOSBox",
@@ -51,7 +53,7 @@ static gz_backend BUILTINS[] = {
         .exe_alt = { "/usr/bin/dosbox", "/usr/bin/dosbox-staging",
                      "/usr/local/bin/dosbox", NULL },
         .required_bios = NULL,
-        .notes = "Gry DOS: EXE, COM, BAT, ZIP (z .exe/.com/.bat w środku)",
+        .notes = "DOS games: EXE, COM, BAT, ZIP (with .exe/.com/.bat inside)",
     },
     {
         .id = "scummvm", .name = "ScummVM",
@@ -59,14 +61,14 @@ static gz_backend BUILTINS[] = {
         .exe = "scummvm",
         .exe_alt = { "/usr/bin/scummvm", "/usr/local/bin/scummvm", NULL },
         .required_bios = NULL,
-        .notes = "Gry przygodowe kompatybilne ze ScummVM",
+        .notes = "Adventure games compatible with ScummVM",
     },
     {
-        .id = "linux", .name = "Gra natywna (Linux ARM64)",
+        .id = "linux", .name = "Native game (Linux ARM64)",
         .platforms = PLAT_LINUX,
         .exe = NULL, /* ścieżka z gry */
         .required_bios = NULL,
-        .notes = "Plik ELF aarch64 wykonywany bezpośrednio",
+        .notes = "Native aarch64 ELF executable",
     },
 };
 
@@ -545,24 +547,24 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
 
     gz_backend_probe_all();
     chk_append(out, outsz, &used,
-               "=== GameHub Zero — diagnostyka emulatorów ===\n");
+               T("=== GameHub Zero — emulator diagnostics ===\n", "=== GameHub Zero — diagnostyka emulatorów ===\n"));
 
     for (size_t i = 0; i < gz_backend_count(); i++) {
         const gz_backend *b = gz_backend_at(i);
 
         if (!b->exe) {
-            chk_append(out, outsz, &used, "[%-8s] —     %s (binarka z pliku gry)\n",
+            chk_append(out, outsz, &used, T("[%-8s] —     %s (binary from game file)\n", "[%-8s] —     %s (binarka z pliku gry)\n"),
                        b->id, b->name);
         } else if (b->available) {
             chk_append(out, outsz, &used, "[%-8s] OK    %s%s%s\n",
                        b->id, b->resolved,
                        b->version[0] ? "  " : "", b->version);
         } else if (b->custom) {
-            chk_append(out, outsz, &used, "[%-8s] BRAK  %s (nie znaleziono: %s)\n",
+            chk_append(out, outsz, &used, T("[%-8s] MISSING %s (not found: %s)\n", "[%-8s] BRAK  %s (nie znaleziono: %s)\n"),
                        b->id, b->name, b->exe);
         } else {
             chk_append(out, outsz, &used,
-                       "[%-8s] BRAK  → zainstaluj: sudo apt install %s\n",
+                       T("[%-8s] MISSING → install: sudo apt install %s\n", "[%-8s] BRAK  → zainstaluj: sudo apt install %s\n"),
                        b->id, b->id);
         }
 
@@ -574,7 +576,7 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
             if (pu) chk_append(plats, sizeof plats, &pu, ",");
             chk_append(plats, sizeof plats, &pu, "%s", *p);
         }
-        chk_append(out, outsz, &used, "          pokrywa: %s\n", plats);
+        chk_append(out, outsz, &used, T("          covers: %s\n", "          pokrywa: %s\n"), plats);
 
         /* gotowość per platforma */
         for (const char **p = b->platforms; p && *p; p++) {
@@ -585,14 +587,14 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
                 const char *core = cfg ? gz_core_for_platform(cfg, *p) : NULL;
                 if (!core) {
                     chk_append(out, outsz, &used,
-                               "          %-7s BRAK rdzenia (config: backends.cores.%s)\n",
+                               T("          %-7s MISSING core (config: backends.cores.%s)\n", "          %-7s BRAK rdzenia (config: backends.cores.%s)\n"),
                                *p, *p);
                     continue;
                 }
                 const char *cd = gz_core_dir();
                 if (!cd) {
                     chk_append(out, outsz, &used,
-                               "          %-7s BRAK katalogu rdzeni (szukam %s.so)\n",
+                               T("          %-7s MISSING core dir (looking for %s.so)\n", "          %-7s BRAK katalogu rdzeni (szukam %s.so)\n"),
                                *p, core);
                     continue;
                 }
@@ -601,10 +603,10 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
                 if (access(cpath, R_OK) == 0) {
                     ready++;
                     chk_append(out, outsz, &used,
-                               "          %-7s rdzeń OK (%s.so)\n", *p, core);
+                               T("          %-7s core OK (%s.so)\n", "          %-7s rdzeń OK (%s.so)\n"), *p, core);
                 } else {
                     chk_append(out, outsz, &used,
-                               "          %-7s BRAK rdzenia %s → docs/emulators.md\n",
+                               T("          %-7s MISSING core %s → docs/emulators.md\n", "          %-7s BRAK rdzenia %s → docs/emulators.md\n"),
                                *p, cpath);
                 }
                 const char *bi = gz_recommended_bios(*p);
@@ -617,10 +619,11 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
         }
     }
 
-    chk_append(out, outsz, &used, "\nRazem: gotowe %d/%d platform", ready, total);
-    if (ready < total) chk_append(out, outsz, &used, ", braki: %d", total - ready);
-    chk_append(out, outsz, &used,
-               "\nInstalacja: scripts/install_emulators.sh  |  "
-               "szczegóły: docs/emulators.md\n");
+    chk_append(out, outsz, &used, T("\nReady: %d/%d platforms", "\nRazem: gotowe %d/%d platform"), ready, total);
+    if (ready < total) chk_append(out, outsz, &used, T(", missing: %d", ", braki: %d"), total - ready);
+    chk_append(out, outsz, &used, T("\nInstall: scripts/install_emulators.sh  |  "
+                                     "details: docs/emulators.md\n",
+                                     "\nInstalacja: scripts/install_emulators.sh  |  "
+                                     "szczegóły: docs/emulators.md\n"));
     return total - ready;
 }

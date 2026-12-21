@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# b9fb917ebb3aac136db700692a5be9ab8fc78a1a8a07a3a232c8c923ff9aa8df
+# c58abdaeaae27af40d71befaf27a8a7217a92bc35d0c8599b9ea3fcc661db60c
 ```
 
 ## Instalacja na Cardputer Zero
@@ -41,6 +41,13 @@ launcher — sam zeskanuje bibliotekę.
 
 ## Co robi
 
+- **angielski jako główny język UI** (domyślnie), polski w
+  *Settings → Language*; poprawna odmiana „1 game/2 games", „1 gra/5 gier",
+  krótkie nazwy platform i przycinanie ścieżek bez ucinania;
+- **poprawki z testu na urządzeniu (qemu)**: skaner `Linux/` przyjmuje
+  tylko pliki ELF aarch64 (koniec „31 gier" z plików danych), gry
+  startują w swoim katalogu (`cwd` — fix dla gry ccleste), alias skryptu
+  `fav` = F2 (przełączanie ulubionych w symulatorze);
 - **`gamehub-zero --check`** — diagnostyka: które emulatory i rdzenie
   libretro są zainstalowane, czego brakuje i jak to dodać (kod wyjścia
   0 = komplet, 1 = braki);
@@ -68,7 +75,7 @@ launcher — sam zeskanuje bibliotekę.
 ## Budowanie od zera
 
 ```sh
-make test          # testy (128 assertionów)
+make test          # testy (148 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

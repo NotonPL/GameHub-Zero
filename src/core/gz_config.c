@@ -63,6 +63,7 @@ gz_json *gz_config_defaults(void) {
     gz_json *ui = gz_json_new_obj();
     gz_json_obj_set(ui, "theme", gz_json_new_str("dark"));
     gz_json_obj_set(ui, "list_mode", gz_json_new_str("list"));
+    gz_json_obj_set(ui, "language", gz_json_new_str("en"));
     gz_json_obj_set(r, "ui", ui);
 
     return r;

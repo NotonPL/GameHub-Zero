@@ -11,6 +11,7 @@
 #include "../src/core/gz_input.h"
 #include "../src/core/gz_runner.h"
 #include "../src/core/gz_watch.h"
+#include "../src/core/gz_i18n.h"
 #include "../src/ui/gz_render.h"
 
 #include <stdio.h>
@@ -206,7 +207,79 @@ static void test_scanner(void) {
 
     CHECK(!strcmp(gz_platform_group("nes"), "Nintendo"), "group nes");
     CHECK(!strcmp(gz_platform_group("scummvm"), "Adventure"), "group scummvm");
-    CHECK(!strcmp(gz_platform_display_name("snes"), "Super Nintendo"), "display name");
+    CHECK(!strcmp(gz_platform_display_name("snes"), "SNES"), "display name (skrócona)");
+}
+
+/* ---------- skaner Linux/: tylko ELF aarch64 (fix: 'Linux 31') ---------- */
+static void write_fake_elf(const char *path, unsigned machine_lo) {
+    unsigned char b[64];
+    memset(b, 0, sizeof b);
+    b[0] = 0x7f; b[1] = 'E'; b[2] = 'L'; b[3] = 'F';
+    b[4] = 2; b[5] = 1; b[6] = 1;      /* 64-bit, LE */
+    b[18] = (unsigned char)machine_lo; /* e_machine */
+    b[19] = 0;
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(b, 1, sizeof b, f);
+    fclose(f);
+}
+
+static void test_scanner_linux(void) {
+    char home[] = "/tmp/gz-lnx-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "lnx mkdtemp");
+    char d[300];
+    snprintf(d, sizeof d, "%s/Games/Linux/app", home);
+    CHECK(gz_mkdirs(d, 0755) == 0, "lnx mkdirs");
+    char elf[320], x86[320], bmp[320], wav[320];
+    snprintf(elf, sizeof elf, "%s/Games/Linux/app/game", home);
+    snprintf(x86, sizeof x86, "%s/Games/Linux/app/wrong.elf", home);
+    snprintf(bmp, sizeof bmp, "%s/Games/Linux/app/font.bmp", home);
+    snprintf(wav, sizeof wav, "%s/Games/Linux/app/snd0.wav", home);
+    write_fake_elf(elf, 0xB7); /* AArch64 → gra */
+    write_fake_elf(x86, 0x3E); /* x86-64 → NIE gra na ARM */
+    { FILE *f = fopen(bmp, "wb"); if (f) { fputs("BM", f); fclose(f); } }
+    { FILE *f = fopen(wav, "wb"); if (f) { fputs("RIFF", f); fclose(f); } }
+
+    char games[300];
+    snprintf(games, sizeof games, "%s/Games", home);
+    gz_scan_list sl;
+    CHECK(gz_scan(games, &sl) == 0, "lnx scan");
+    int linux_cnt = 0, wrong = 0, data = 0;
+    for (size_t i = 0; i < sl.len; i++) {
+        if (strcmp(sl.items[i].platform, "linux")) continue;
+        linux_cnt++;
+        if (strstr(sl.items[i].name, "wrong")) wrong = 1;
+        if (strstr(sl.items[i].name, "font") || strstr(sl.items[i].name, "snd"))
+            data = 1;
+    }
+    CHECK(linux_cnt == 1, "Linux/: tylko ELF aarch64 liczony jako gra");
+    CHECK(!wrong, "x86-64 ELF odrzucony");
+    CHECK(!data, "pliki danych (bmp/wav) odrzucone");
+    gz_scan_list_free(&sl);
+}
+
+/* ---------- języki (EN domyślnie) + aliasy akcji ---------- */
+static void test_i18n(void) {
+    char b[64];
+    CHECK(!strcmp(gz_i18n_lang(), "en"), "i18n: domyślnie en");
+    CHECK(!strcmp(T("A", "B"), "A"), "T: po angielsku");
+    gz_i18n_games(b, sizeof b, 1);
+    CHECK(!strcmp(b, "1 game"), "en: 1 game");
+    gz_i18n_games(b, sizeof b, 5);
+    CHECK(!strcmp(b, "5 games"), "en: 5 games");
+    gz_i18n_set("pl");
+    CHECK(!strcmp(T("A", "B"), "B"), "T: po polsku");
+    gz_i18n_games(b, sizeof b, 1);
+    CHECK(!strcmp(b, "1 gra"), "pl: 1 gra");
+    gz_i18n_games(b, sizeof b, 5);
+    CHECK(!strcmp(b, "5 gier"), "pl: 5 gier");
+    gz_i18n_games(b, sizeof b, 22);
+    CHECK(!strcmp(b, "22 gry"), "pl: 22 gry");
+    gz_i18n_set(NULL);
+    CHECK(!strcmp(gz_i18n_lang(), "en"), "i18n: powrót do en");
+    /* aliasy skryptów symulatora (test zgłosił 'fav' bez efektu) */
+    CHECK(gz_action_from_name("fav") == GZ_ACT_F2, "alias fav = F2");
+    CHECK(gz_action_from_name("favorite") == GZ_ACT_F2, "alias favorite = F2");
 }
 
 /* ---------- biblioteka ---------- */
@@ -535,6 +608,32 @@ static void test_runner(void) {
     CHECK(r == 1, "stopped");
     gz_session_free(&s);
     unlink(log);
+
+    /* cwd: proces dostaje katalog gry, nie katalog launchera (fix ccleste) */
+    char cwdfile[256], cmd[320];
+    snprintf(cwdfile, sizeof cwdfile, "/tmp/gz-cwd-%d.out", (int)getpid());
+    snprintf(cmd, sizeof cmd, "pwd > %s", cwdfile);
+    gz_strlist_init(&argv);
+    gz_strlist_push(&argv, "/bin/sh");
+    gz_strlist_push(&argv, "-c");
+    gz_strlist_push(&argv, cmd);
+    CHECK(gz_session_start(&s, &argv, "/tmp", NULL) == 0, "start cwd");
+    r = -1;
+    for (int i = 0; i < 100 && (r = gz_session_poll(&s)) == 0; i++) {
+        struct timespec ts = { 0, 10 * 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    CHECK(r == 1, "cwd exited");
+    {
+        FILE *f = fopen(cwdfile, "r");
+        char line[128] = {0};
+        if (f) { fgets(line, sizeof line, f); fclose(f); }
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        CHECK(!strcmp(line, "/tmp"), "cwd = /tmp");
+    }
+    unlink(cwdfile);
+    gz_session_free(&s);
 }
 
 /* ---------- diagnostyka --check ---------- */
@@ -552,7 +651,7 @@ static void test_check(void) {
     CHECK(strstr(buf, "retroarch") != NULL, "check: linia retroarch");
     CHECK(strstr(buf, "dosbox") != NULL, "check: linia dosbox");
     CHECK(strstr(buf, "scummvm") != NULL, "check: linia scummvm");
-    CHECK(strstr(buf, "Razem") != NULL, "check: podsumowanie");
+    CHECK(strstr(buf, "Ready") != NULL, "check: podsumowanie (EN)");
     CHECK(strstr(buf, "docs/emulators.md") != NULL, "check: wskazowka docs");
     gz_config_free(&c);
 }
@@ -562,12 +661,14 @@ int main(void) {
     test_json();
     test_util();
     test_scanner();
+    test_scanner_linux();
     test_library();
     test_config();
     test_display();
     test_input();
     test_render();
     test_backend();
+    test_i18n();
     test_check();
     test_watch();
     test_runner();
