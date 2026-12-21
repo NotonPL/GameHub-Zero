@@ -1,11 +1,23 @@
 # GameHub Zero
 
+[![CI](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg)](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/NotonPL/GameHub-Zero/releases)
+[![Testy: 128 OK](https://img.shields.io/badge/testy-128%20OK-brightgreen.svg)](tests/test_all.c)
+
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero / Gh0st OS.**
 
-GameHub Zero to frontend, nie monolityczny emulator: skanuje `~/Games/`,
-zarządza biblioteką i uruchamia **zewnętrzne emulatory jako osobne procesy**
-(RetroArch, DOSBox, ScummVM, gry natywne). Dodanie platformy = deskryptor
-backendu, bez przebudowy launchera.
+GameHub Zero to frontend, nie monolityczny emulator: skanuje `~/Games/`
+(auto-wykrywanie nowych gier — bez restartu), zarządza biblioteką i
+uruchamia **zewnętrzne emulatory jako osobne procesy** (RetroArch, DOSBox,
+ScummVM, gry natywne). Dodanie platformy = deskryptor backendu, bez
+przebudowy launchera.
+
+**[⬇ Pobierz .deb (arm64)](https://github.com/NotonPL/GameHub-Zero/releases/latest)** ·
+**[Jak dodać emulatory](docs/emulators.md)** ·
+**[Diagnostyka `--check`](README.md#emulatory--jak-dodać-różne-platformy)**
+
+![Ekran biblioteki gier — GameHub Zero](docs/screens/library.png)
 
 | | |
 |---|---|
