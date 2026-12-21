@@ -1,0 +1,507 @@
+/* GameHub Zero — testy jednostkowe: make test
+ * Uruchamiane bez urządzeń: tymczasowe katalogi, mock sysfs, stdin symulacji. */
+#include "../src/core/gz_util.h"
+#include "../src/core/gz_json.h"
+#include "../src/core/gz_paths.h"
+#include "../src/core/gz_config.h"
+#include "../src/core/gz_scanner.h"
+#include "../src/core/gz_library.h"
+#include "../src/core/gz_backend.h"
+#include "../src/core/gz_display.h"
+#include "../src/core/gz_input.h"
+#include "../src/core/gz_runner.h"
+#include "../src/ui/gz_render.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <time.h>
+
+static int g_fail = 0, g_ok = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) { g_ok++; } \
+    else { g_fail++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, msg); } \
+} while (0)
+
+/* ---------- JSON ---------- */
+static void test_json(void) {
+    char err[128];
+    const char *src = "{\"a\":1,\"b\":[true,null,\"x\\n\"],\"c\":{\"d\":-2.5}}";
+    gz_json *j = gz_json_parse(src, strlen(src), err, sizeof err);
+    CHECK(j != NULL, "parse ok");
+    CHECK(gz_json_int(gz_json_get(j, "a"), 0) == 1, "int field");
+    gz_json *b = gz_json_get(j, "b");
+    CHECK(gz_json_len(b) == 2 + 1, "array len");
+    CHECK(gz_json_bool(gz_json_at(b, 0), 0) == 1, "bool in array");
+    CHECK(gz_json_str(gz_json_at(b, 2), "")[0] == 'x', "string in array");
+    CHECK(gz_json_num(gz_json_get(gz_json_get(j, "c"), "d"), 0) == -2.5, "nested num");
+    char *out = gz_json_stringify(j, 1);
+    gz_json *j2 = gz_json_parse(out, strlen(out), err, sizeof err);
+    CHECK(j2 != NULL, "roundtrip parse");
+    CHECK(gz_json_int(gz_json_get(j2, "a"), 0) == 1, "roundtrip value");
+    free(out);
+    gz_json_free(j);
+    gz_json_free(j2);
+
+    gz_json *bad = gz_json_parse("{\"a\":}", 6, err, sizeof err);
+    CHECK(bad == NULL, "error on bad json");
+    gz_json_free(bad);
+
+    /* polskie znaki + escapowanie */
+    gz_json *o = gz_json_new_obj();
+    gz_json_obj_set(o, "ł", gz_json_new_str("źć\n"));
+    char *s = gz_json_stringify(o, 0);
+    gz_json *o2 = gz_json_parse(s, strlen(s), err, sizeof err);
+    CHECK(o2 && !strcmp(gz_json_str(gz_json_get(o2, "ł"), ""), "źć\n"), "utf8 roundtrip");
+    free(s);
+    gz_json_free(o);
+    gz_json_free(o2);
+}
+
+/* ---------- util ---------- */
+static void test_util(void) {
+    CHECK(gz_ends_with_ci("Game.NES", ".nes"), "ends_with_ci");
+    CHECK(gz_starts_with("/a/b", "/a"), "starts_with");
+    char buf[64];
+    CHECK(!strcmp(gz_basename_noext("/x/y/Zelda.nes", buf, sizeof buf), "Zelda"), "basename");
+    gz_strlist l;
+    gz_strlist_init(&l);
+    gz_strlist_pushf(&l, "%d-%s", 42, "ok");
+    CHECK(l.len == 1 && !strcmp(l.items[0], "42-ok"), "strlist pushf");
+    gz_strlist_free(&l);
+
+    char tmp[] = "/tmp/gz-test-XXXXXX";
+    CHECK(mkdtemp(tmp) != NULL, "mkdtemp");
+    char f[256];
+    snprintf(f, sizeof f, "%s/deep/dir/file.txt", tmp);
+    char d[256];
+    snprintf(d, sizeof d, "%s/deep/dir", tmp);
+    CHECK(gz_mkdirs(d, 0755) == 0, "mkdirs");
+    CHECK(gz_is_dir(d), "mkdirs created parents");
+    CHECK(gz_write_file(f, "abc", 3) == 0, "write");
+    char *t = NULL;
+    size_t n = 0;
+    CHECK(gz_read_file(f, &t, &n) == 0 && n == 3 && !strcmp(t, "abc"), "read");
+    free(t);
+}
+
+/* ---------- skaner ---------- */
+
+/* Minimalny, poprawny ZIP: lokalny nagłówek + dane + central directory + EOCD. */
+static void put16(unsigned char *p, unsigned v) {
+    p[0] = v & 0xFF; p[1] = (v >> 8) & 0xFF;
+}
+static void put32(unsigned char *p, unsigned long v) {
+    p[0] = v & 0xFF; p[1] = (v >> 8) & 0xFF;
+    p[2] = (v >> 16) & 0xFF; p[3] = (v >> 24) & 0xFF;
+}
+
+static void write_min_zip(const char *path, const char *entry_name) {
+    unsigned nlen = (unsigned)strlen(entry_name);
+    unsigned char lh[30], cde[46], eocd[22];
+    memset(lh, 0, sizeof lh);
+    put32(lh + 0, 0x04034b50);          /* local file header */
+    put16(lh + 4, 20);
+    put32(lh + 18, 1);                  /* crc (puste) */
+    put32(lh + 22, 1);                  /* compressed size */
+    put32(lh + 26, 1);                  /* uncompressed size */
+    put16(lh + 26 - 0, 0);              /* (nlen niżej) */
+    put16(lh + 26, nlen);               /* nlen — nadpisuje? nie: patrz niżej */
+    /* poprawne offsety lokalnego nagłówka: nlen@26, elen@28 */
+    put16(lh + 26, nlen);
+    put16(lh + 28, 0);
+
+    memset(cde, 0, sizeof cde);
+    put32(cde + 0, 0x02014b50);         /* central directory entry */
+    put16(cde + 4, 20);
+    put16(cde + 6, 20);
+    put32(cde + 16, 1);                 /* crc */
+    put32(cde + 20, 1);                 /* csize */
+    put32(cde + 24, 1);                 /* usize */
+    put16(cde + 28, nlen);
+    put16(cde + 30, 0);
+    put16(cde + 32, 0);
+    put32(cde + 42, 0);                 /* local header offset */
+
+    unsigned long data_off = 30 + nlen;         /* po local+name */
+    unsigned long cd_off = data_off + 1;        /* 1 bajt danych */
+    unsigned cd_size = 46 + nlen;
+
+    memset(eocd, 0, sizeof eocd);
+    put32(eocd + 0, 0x06054b50);
+    put16(eocd + 4, 0);
+    put16(eocd + 6, 0);
+    put16(eocd + 8, 1);
+    put16(eocd + 10, 1);
+    put32(eocd + 12, cd_size);
+    put32(eocd + 16, cd_off);
+    put16(eocd + 20, 0);
+
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(lh, 1, 30, f);
+    fwrite(entry_name, 1, nlen, f);
+    fputc('X', f);                      /* dane */
+    fwrite(cde, 1, 46, f);
+    fwrite(entry_name, 1, nlen, f);
+    fwrite(eocd, 1, 22, f);
+    fclose(f);
+}
+
+static void make_fixture(const char *home) {
+    char cmd[1024];
+    snprintf(cmd, sizeof cmd,
+             "rm -rf '%s' && mkdir -p '%s/Games/Nintendo/NES' '%s/Games/Nintendo/SNES' "
+             "'%s/Games/DOS/MK' '%s/Games/ScummVM' '%s/Games/Other' "
+             "&& printf ROM > '%s/Games/Nintendo/NES/A.nes' "
+             "&& printf ROM > '%s/Games/Nintendo/SNES/B.sfc' "
+             "&& printf 'MZ\\x90X' > '%s/Games/DOS/MK/MK.EXE' "
+             "&& printf 'stub\\n' > '%s/Games/ScummVM/G1.scummvm' "
+             "&& printf 'txt' > '%s/Games/Other/notes.txt' "
+             "&& printf 'ROM' > '%s/Games/Other/C.gbc'",
+             home, home, home, home, home, home, home, home, home, home, home, home);
+    int rc = system(cmd);
+    CHECK(rc == 0, "fixture created");
+
+    /* ZIP z .exe (gry DOS) i ZIP bez .exe (nie jest grą) */
+    char z1[400], z2[400];
+    snprintf(z1, sizeof z1, "%s/Games/Other/packed.zip", home);
+    snprintf(z2, sizeof z2, "%s/Games/Other/data.zip", home);
+    write_min_zip(z1, "SETUP.EXE");
+    write_min_zip(z2, "README.TXT");
+}
+
+static void test_scanner(void) {
+    char home[] = "/tmp/gz-scan-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "mkdtemp");
+    make_fixture(home);
+    char games[300];
+    snprintf(games, sizeof games, "%s/Games", home);
+    gz_scan_list sl;
+    CHECK(gz_scan(games, &sl) == 0, "scan ok");
+    CHECK(sl.len == 6, "6 gier (notes.txt odrzucony, zip-z-exe dodany)");
+    int found_nes = 0, found_dos_dir = 0, found_scumm = 0, found_gbc = 0,
+        found_notes = 0, found_zip_dos = 0, found_data_zip = 0;
+    for (size_t i = 0; i < sl.len; i++) {
+        if (!strcmp(sl.items[i].platform, "nes")) found_nes++;
+        if (!strcmp(sl.items[i].platform, "dos") && sl.items[i].is_dir) found_dos_dir++;
+        if (!strcmp(sl.items[i].platform, "scummvm")) found_scumm++;
+        if (!strcmp(sl.items[i].platform, "gbc")) found_gbc++;
+        if (!strcmp(sl.items[i].platform, "dos") && strstr(sl.items[i].name, "packed"))
+            found_zip_dos = 1;
+        if (strstr(sl.items[i].name, "data")) found_data_zip = 1;
+        if (strstr(sl.items[i].name, "notes")) found_notes = 1;
+    }
+    CHECK(found_nes == 1, "nes detected");
+    CHECK(found_dos_dir == 1, "dos dir unit");
+    CHECK(found_scumm == 1, "scummvm stub");
+    CHECK(found_gbc == 1, "gbc in Other via ext");
+    CHECK(!found_notes, "notes.txt excluded");
+    CHECK(found_zip_dos, "zip with exe detected as dos");
+    CHECK(!found_data_zip, "zip without exe excluded");
+    gz_scan_list_free(&sl);
+
+    CHECK(!strcmp(gz_platform_group("nes"), "Nintendo"), "group nes");
+    CHECK(!strcmp(gz_platform_group("scummvm"), "Adventure"), "group scummvm");
+    CHECK(!strcmp(gz_platform_display_name("snes"), "Super Nintendo"), "display name");
+}
+
+/* ---------- biblioteka ---------- */
+static void test_library(void) {
+    char dir[] = "/tmp/gz-lib-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "mkdtemp");
+    char db[300];
+    snprintf(db, sizeof db, "%s/lib.db", dir);
+
+    char home[] = "/tmp/gz-libhome-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "mkdtemp2");
+    make_fixture(home);
+    char games[300];
+    snprintf(games, sizeof games, "%s/Games", home);
+    gz_scan_list sl;
+    gz_scan(games, &sl);
+
+    gz_library *lib = gz_library_open(db);
+    CHECK(lib != NULL, "open db");
+    CHECK(gz_library_sync(lib, &sl) == 0, "sync");
+    gz_scan_list_free(&sl);
+
+    gz_game_list l;
+    CHECK(gz_library_query(lib, NULL, 0, 0, &l) == 0, "query all");
+    CHECK(l.len == 6, "6 wpisów");
+    long id = l.items[0].id;
+    CHECK(gz_library_set_favorite(lib, id, 1) == 0, "favorite");
+    CHECK(gz_library_record_play(lib, id) == 0, "record play");
+    gz_game_list_free(&l);
+
+    CHECK(gz_library_query(lib, NULL, 1, 0, &l) == 0 && l.len == 1, "favorites filter");
+    gz_game_list_free(&l);
+    CHECK(gz_library_query(lib, "nes", 0, 0, &l) == 0 && l.len == 1, "platform filter");
+    gz_game_list_free(&l);
+    CHECK(gz_library_query(lib, NULL, 0, 1, &l) == 0 && l.len == 1, "recent filter");
+    gz_game_list_free(&l);
+
+    gz_lib_stats st;
+    CHECK(gz_library_stats(lib, &st) == 0 && st.total == 6 && st.favorites == 1, "stats");
+    gz_library_close(lib);
+}
+
+/* ---------- config ---------- */
+static void test_config(void) {
+    char dir[] = "/tmp/gz-cfg-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "mkdtemp");
+    char p[300];
+    snprintf(p, sizeof p, "%s/config.json", dir);
+
+    gz_config c;
+    CHECK(gz_config_load(&c, p) == 0, "load default");
+    CHECK(gz_config_int(&c, "scan_on_start", -1) == 1, "default scan_on_start");
+    CHECK(!strcmp(gz_config_str(&c, "display.mode", ""), "auto"), "default display mode");
+    gz_config_set_int(&c, "performance.fps_limit", 60);
+    gz_config_set_str(&c, "display.mode", "hdmi");
+    CHECK(gz_config_save(&c) == 0, "save");
+    gz_config_free(&c);
+
+    gz_config c2;
+    CHECK(gz_config_load(&c2, p) == 0 && c2.loaded == 1, "reload");
+    CHECK(gz_config_int(&c2, "performance.fps_limit", 0) == 60, "persisted int");
+    CHECK(!strcmp(gz_config_str(&c2, "display.mode", ""), "hdmi"), "persisted str");
+    gz_config_free(&c2);
+}
+
+/* ---------- display (mock sysfs) ---------- */
+static void test_display(void) {
+    char dir[] = "/tmp/gz-sysfs-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "mkdtemp");
+    char cmd[1024];
+    snprintf(cmd, sizeof cmd,
+             "mkdir -p '%s/class/drm/card0-HDMI-A-1' '%s/class/drm/card0-DSI-1' "
+             "'%s/class/drm/card0-Writeback-1' "
+             "&& echo connected > '%s/class/drm/card0-HDMI-A-1/status' "
+             "&& echo connected > '%s/class/drm/card0-DSI-1/status'",
+             dir, dir, dir, dir, dir);
+    CHECK(system(cmd) == 0, "sysfs fixture");
+
+    gz_display d;
+    CHECK(gz_display_init(&d, dir) == 0, "display init");
+    CHECK(d.hdmi_connected == 1, "hdmi detected");
+    CHECK(d.nconn == 1, "one external connector");
+    CHECK(strstr(d.connectors[0], "HDMI") != NULL, "connector name");
+
+    /* odłączenie HDMI */
+    snprintf(cmd, sizeof cmd, "echo disconnected > '%s/class/drm/card0-HDMI-A-1/status'", dir);
+    CHECK(system(cmd) == 0, "disconnect");
+    CHECK(gz_display_scan(&d) == 1, "change reported");
+    CHECK(d.hdmi_connected == 0, "hdmi gone");
+    CHECK(gz_display_scan(&d) == 0, "no change second scan");
+    gz_display_close(&d);
+
+    /* brak sysfs = brak zmian, bez crasha */
+    gz_display d2;
+    gz_display_init(&d2, "/tmp/gz-no-such-sysfs");
+    CHECK(d2.hdmi_connected == 0, "missing sysfs safe");
+    gz_display_close(&d2);
+}
+
+/* ---------- input ---------- */
+static void test_input(void) {
+    gz_input_event ev;
+    CHECK(gz_input_sim_line("key up", &ev) == 1 && ev.act == GZ_ACT_UP, "sim up");
+    CHECK(gz_input_sim_line("key enter", &ev) == 1 && ev.act == GZ_ACT_ENTER, "sim enter");
+    CHECK(gz_input_sim_line("key char:x", &ev) == 1 && ev.act == GZ_ACT_CHAR && ev.ch == 'x',
+          "sim char");
+    CHECK(gz_input_sim_line("key qqq", &ev) == 0, "sim bad action");
+    CHECK(gz_input_sim_line("", &ev) == 0, "sim empty");
+
+    CHECK(gz_action_from_name("f5") == GZ_ACT_F5, "action f5");
+    CHECK(!strcmp(gz_action_name(GZ_ACT_BACK), "back"), "action name");
+
+    /* keymap: zapisz i wczytaj */
+    char dir[] = "/tmp/gz-km-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "mkdtemp");
+    char p[300];
+    snprintf(p, sizeof p, "%s/keymap.json", dir);
+    gz_input in;
+    memset(&in, 0, sizeof in);
+    in.fd = -1;
+    /* ustaw inaczej: domyślne i zmiana */
+    CHECK(gz_input_load_keymap(&in, "/no/such/keymap") == -1, "missing keymap safe");
+}
+
+/* ---------- render ---------- */
+static void test_render(void) {
+    gz_canvas *c = gz_canvas_new(64, 24);
+    gz_clear(c, 0x0000);
+    gz_fill_rect(c, 2, 2, 10, 5, 0xFFFF);
+    CHECK(c->px[2 * 64 + 2] == 0xFFFF, "fill pixel");
+    CHECK(c->px[0] == 0x0000, "clear pixel");
+    int w = gz_draw_text(c, 0, 0, "Hi", 0xFFFF, 1);
+    CHECK(w == 16, "text width 2 chars");
+    CHECK(gz_text_width("Wszystkie", 1) == 9 * 8, "text width utf8-ascii");
+
+    /* transliteracja polskich znaków */
+    char norm[64];
+    gz_normalize_ascii("Zażółć gęślą jaźń", norm, sizeof norm);
+    CHECK(!strcmp(norm, "Zazolc gesla jazn"), "polish translit");
+
+    char tmp[] = "/tmp/gz-bmp-XXXXXX";
+    int fd = mkstemp(tmp);
+    CHECK(fd >= 0, "mkstemp");
+    close(fd);
+    CHECK(gz_write_bmp(c, tmp) == 0, "bmp write");
+    FILE *f = fopen(tmp, "rb");
+    unsigned char hdr[2] = {0};
+    if (f) { fread(hdr, 1, 2, f); fclose(f); }
+    CHECK(hdr[0] == 'B' && hdr[1] == 'M', "bmp magic");
+    unlink(tmp);
+    gz_canvas_free(c);
+}
+
+/* ---------- backendy ---------- */
+static void test_backend(void) {
+    char home[] = "/tmp/gz-be-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "mkdtemp");
+    setenv("GAMEHUB_HOME", home, 1);
+    gz_paths paths;
+    CHECK(gz_paths_init(&paths) == 0, "paths init");
+
+    gz_backend *b = gz_backend_by_id("retroarch");
+    CHECK(b != NULL, "retroarch exists");
+    CHECK(gz_backend_by_id("nosuch") == NULL, "unknown backend NULL");
+    CHECK(gz_backend_count() >= 4, "builtin count");
+
+    /* pick: override > config > NULL */
+    gz_config cfg;
+    char p[300];
+    snprintf(p, sizeof p, "%s/Games/Config/config.json", home);
+    gz_config_load(&cfg, p);
+    CHECK(!strcmp(gz_backend_pick("nes", NULL, &cfg), "retroarch"), "default nes");
+    CHECK(!strcmp(gz_backend_pick("nes", "dosbox", &cfg), "dosbox"), "override wins");
+    CHECK(gz_backend_pick("unknown-plat", NULL, &cfg) == NULL, "no default");
+
+    /* argv retroarch — bez instalacji retroarch: build wymaga available...
+     * retroarch nie jest tu zainstalowany → build zwróci -1. Testujemy na
+     * backendzie linux (zawsze dostępny) i na sztucznym dostępnym. */
+    gz_backend *bl = gz_backend_by_id("linux");
+    bl->available = 1;
+    gz_strlist argv;
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bl, "/tmp/game.elf", "linux", "game", &cfg, &argv) == 0,
+          "linux argv");
+    CHECK(argv.len == 1 && !strcmp(argv.items[0], "/tmp/game.elf"), "linux argv content");
+    gz_strlist_free(&argv);
+
+    /* dosbox: build wymaga available → ustaw ręcznie */
+    gz_backend *bd = gz_backend_by_id("dosbox");
+    bd->available = 1;
+    snprintf(bd->resolved, sizeof bd->resolved, "/usr/bin/dosbox");
+    char dospath[400];
+    snprintf(dospath, sizeof dospath, "%s/Games/DOS/MK/MK.EXE", home);
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bd, dospath, "dos", "MK", &cfg, &argv) == 0,
+          "dosbox argv");
+    int has_conf = 0;
+    for (size_t i = 0; i < argv.len; i++)
+        if (!strcmp(argv.items[i], "-conf")) has_conf = 1;
+    CHECK(has_conf, "dosbox -conf present");
+    /* plik conf powstał? */
+    char conf[400];
+    snprintf(conf, sizeof conf, "%s/Games/Config/dosbox/MK.conf", home);
+    CHECK(gz_file_exists(conf), "dosbox conf generated");
+    gz_strlist_free(&argv);
+
+    /* retroarch: wymaga binarki — symuluj dostępność */
+    gz_backend *br = gz_backend_by_id("retroarch");
+    br->available = 1;
+    snprintf(br->resolved, sizeof br->resolved, "/usr/bin/retroarch");
+    setenv("GAMEHUB_CORE_DIR", "/tmp/cores", 1);
+    char nespath[400];
+    snprintf(nespath, sizeof nespath, "%s/Games/Nintendo/NES/A.nes", home);
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(br, nespath, "nes", "A", &cfg, &argv) == 0,
+          "retroarch argv");
+    int has_L = 0, has_append = 0;
+    for (size_t i = 0; i < argv.len; i++) {
+        if (!strcmp(argv.items[i], "-L")) has_L = 1;
+        if (!strcmp(argv.items[i], "--appendconfig")) has_append = 1;
+    }
+    CHECK(has_L && has_append, "retroarch -L/--appendconfig");
+    char ap[400];
+    snprintf(ap, sizeof ap, "%s/Games/Config/retroarch/append.cfg", home);
+    CHECK(gz_file_exists(ap), "retroarch append.cfg generated");
+    gz_strlist_free(&argv);
+
+    /* własny backend z JSON */
+    char bdir[400];
+    snprintf(bdir, sizeof bdir, "%s/Games/Config/backends", home);
+    gz_mkdirs(bdir, 0755);
+    const char *js = "{\"id\":\"myemu\",\"name\":\"My Emu\",\"platforms\":[\"nes\"],"
+                     "\"exe\":\"true\",\"argv\":[\"-f\",\"{rom}\"]}";
+    char jp[420];
+    snprintf(jp, sizeof jp, "%s/my.json", bdir);
+    gz_write_file(jp, js, strlen(js));
+    CHECK(gz_backend_load_dir(bdir) == 1, "custom backend loaded");
+    gz_backend *bc = gz_backend_by_id("myemu");
+    CHECK(bc != NULL && bc->custom, "custom backend found");
+    bc->available = 1;
+    snprintf(bc->resolved, sizeof bc->resolved, "/bin/true");
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bc, "/r.nes", "nes", "r", &cfg, &argv) == 0, "custom argv");
+    CHECK(argv.len == 3 && !strcmp(argv.items[1], "-f") && !strcmp(argv.items[2], "/r.nes"),
+          "custom argv expanded");
+    gz_strlist_free(&argv);
+
+    gz_config_free(&cfg);
+    unsetenv("GAMEHUB_CORE_DIR");
+    unsetenv("GAMEHUB_HOME");
+}
+
+/* ---------- runner ---------- */
+static void test_runner(void) {
+    gz_strlist argv;
+    gz_strlist_init(&argv);
+    gz_strlist_push(&argv, "/bin/sh");
+    gz_strlist_push(&argv, "-c");
+    gz_strlist_push(&argv, "exit 7");
+    gz_session s;
+    char log[256];
+    snprintf(log, sizeof log, "/tmp/gz-run-%d.log", (int)getpid());
+    CHECK(gz_session_start(&s, &argv, NULL, log) == 0, "start");
+    int r = -1;
+    for (int i = 0; i < 100 && (r = gz_session_poll(&s)) == 0; i++) {
+        struct timespec ts = { 0, 10 * 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    CHECK(r == 1, "exited");
+    CHECK(s.exit_status == 7, "exit code 7");
+    gz_session_free(&s);
+
+    /* stop: długi proces → SIGTERM */
+    gz_strlist_init(&argv);
+    gz_strlist_push(&argv, "/bin/sh");
+    gz_strlist_push(&argv, "-c");
+    gz_strlist_push(&argv, "sleep 30");
+    CHECK(gz_session_start(&s, &argv, NULL, NULL) == 0, "start sleep");
+    r = gz_session_stop(&s, 500);
+    CHECK(r == 1, "stopped");
+    gz_session_free(&s);
+    unlink(log);
+}
+
+int main(void) {
+    printf("GameHub Zero — testy\n");
+    test_json();
+    test_util();
+    test_scanner();
+    test_library();
+    test_config();
+    test_display();
+    test_input();
+    test_render();
+    test_backend();
+    test_runner();
+    printf("Wynik: %d OK, %d FAIL\n", g_ok, g_fail);
+    return g_fail ? 1 : 0;
+}

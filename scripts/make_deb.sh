@@ -1,0 +1,39 @@
+#!/bin/sh
+# GameHub Zero — pakiet .deb dla APPLaunch / Gh0st OS (prompt §13, §14)
+set -e
+cd "$(dirname "$0")/.."
+VER=$(grep -o 'GZ_VERSION "[^"]*"' src/ui/gz_ui.h | cut -d'"' -f2)
+ARCH="${ARCH:-arm64}"
+BIN="${BIN:-./gamehub-zero}"
+
+if [ ! -x "$BIN" ]; then
+    echo "Najpierw zbuduj: make (x86_64) lub make zig (aarch64 static)"
+    exit 1
+fi
+if command -v file >/dev/null 2>&1; then
+  file "$BIN" | grep -q aarch64 || echo "UWAGA: $BIN nie jest binarką aarch64 — pakiet na testy x86_64"
+fi
+
+DIST="dist/gamehub-zero_${VER}_${ARCH}"
+rm -rf "$DIST"
+mkdir -p "$DIST/DEBIAN" \
+         "$DIST/usr/share/APPLaunch/bin" \
+         "$DIST/usr/share/APPLaunch/applications" \
+         "$DIST/usr/share/APPLaunch/share/images" \
+         "$DIST/usr/share/doc/gamehub-zero"
+
+cp packaging/control "$DIST/DEBIAN/control"
+sed -i "s/^Version:.*/Version: $VER/" "$DIST/DEBIAN/control"
+sed -i "s/^Architecture:.*/Architecture: $ARCH/" "$DIST/DEBIAN/control"
+install -m 0755 "$BIN" "$DIST/usr/share/APPLaunch/bin/gamehub-zero"
+cp packaging/gamehub-zero.desktop "$DIST/usr/share/APPLaunch/applications/gamehub-zero.desktop"
+python3 scripts/make_icon.py vendor/font8x8-master/font8x8_basic.h \
+    "$DIST/usr/share/APPLaunch/share/images/gamehub-zero.png"
+{
+    echo "GameHub Zero wbudowane zasoby:"
+    echo "- SQLite (amalgamation, https://www.sqlite.org — domena publiczna)"
+    echo "- font8x8 (Daniel Hepper, Public Domain)"
+} > "$DIST/usr/share/doc/gamehub-zero/copyright"
+
+dpkg-deb --build "$DIST" >/dev/null
+echo "OK: ${DIST}.deb"

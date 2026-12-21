@@ -1,1 +1,137 @@
-# GameHub-Zero
+# GameHub Zero
+
+**Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero / Gh0st OS.**
+
+GameHub Zero to frontend, nie monolityczny emulator: skanuje `~/Games/`,
+zarządza biblioteką i uruchamia **zewnętrzne emulatory jako osobne procesy**
+(RetroArch, DOSBox, ScummVM, gry natywne). Dodanie platformy = deskryptor
+backendu, bez przebudowy launchera.
+
+| | |
+|---|---|
+| Panel | 320×170 (ST7789, framebuffer `/dev/fb_lcd`) |
+| HDMI | wykrywanie hot-plug przez DRM sysfs + netlink uevent |
+| Wejście | klawiatura evdev (TCA8418), mapowanie w `keymap.json` |
+| Dane | SQLite (wbudowany amalgamation), config JSON |
+| Build | C99, zero twardych zależności; statyczne zasoby w repo |
+
+## Szybki start (PC / testy)
+
+```sh
+make            # build (x86_64)
+make test       # testy jednostkowe (bez urządzeń)
+./scripts/run_sim.sh   # symulator UI → klatki PNG
+```
+
+Tryb symulatora (wzorowany na `--sim` Gh0st SDK):
+
+```sh
+./gamehub-zero --sim out/
+# stdin: key up | key down | key enter | key back | key f5 | key char:x
+#        wait <ms> | scan | tick | quit
+```
+
+## Instalacja na urządzeniu (Gh0st OS)
+
+Najprościej: pobierz gotowy `.deb` z [Releases](../../releases)
+(`gamehub-zero_<ver>_arm64.deb`, SHA256 w notatce release'a) i na urządzeniu:
+
+```sh
+sudo apt install ./gamehub-zero_0.1.0_arm64.deb
+```
+
+Budowanie od zera (statyczne musl, bez krzyżowego gcc — potrzebny tylko Python):
+
+```sh
+pip install ziglang
+make zig                            # gamehub-zero-aarch64 (static, aarch64-linux-musl)
+BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
+```
+
+Wariant klasyczny: `make TARGET=aarch64-linux-gnu && make deb` (gcc-aarch64-linux-gnu).
+
+Uwaga: binarka budowana jest z `-mcpu=cortex_a53-aes-sha2` — bez rozszerzeń
+krypto (na RP3A0 inaczej `SIGILL`, patrz `docs/audit.md`).
+
+Aplikacja pojawia się w APPLaunch (wpis `X-Gh0st-Screen=any`,
+`X-Gh0st-Permissions=keyboard`). Bez roota — zgodnie z kontraktem Gh0st.
+
+Wymagane emulatoro (osobno, wg audytu `docs/audit.md`):
+
+```sh
+sudo apt install retroarch dosbox scummvm   # Debian 13 / repo Gh0st
+```
+
+Brakujący emulator = komunikat w UI („Brak emulatora: apt install …"), nigdy awaria.
+
+## Struktura gier (prompt §5)
+
+```
+~/Games/
+├── Nintendo/{NES,SNES,GameBoy,GameBoyColor,GameBoyAdvance,NintendoDS}/
+├── Sega/{MasterSystem,GameGear,MegaDrive}/
+├── Sony/{PS1,PSP}/
+├── DOS/<NazwaGry>/          # EXE, COM, BAT, ZIP (z exe/com/bat w środku)
+├── ScummVM/                 # pliki *.scummvm
+├── Linux/                   # ELF aarch64
+├── Other/
+├── BIOS/                    # tylko wykrywanie — launcher nigdy nie pobiera BIOS
+├── Saves/<platforma>/<gra>/
+├── States/<platforma>/<gra>/
+├── Screenshots/
+└── Config/
+    ├── config.json          # ustawienia (domyślne tworzone przy starcie)
+    ├── keymap.json          # mapowanie klawiszy (F4 na ekranie Kontrolery)
+    └── backends/*.json      # własne backendy (pluginy JSON)
+```
+
+## Skróty klawiszowe (domyślne)
+
+| Klawisz | Akcja |
+|---|---|
+| ↑ ↓ ← → | nawigacja / zmiana wartości |
+| Enter | wybierz / uruchom |
+| Esc | powrót; na Home — wyjście; w grze — zakończ (2×) |
+| F1 / F2 / F3 | Wszystkie gry / Ulubione / Emulatory |
+| F5 | szybkie uruchomienie gry z listy |
+| F4 | zapis `keymap.json` (ekran Kontrolery) |
+| F10 | Informacje systemowe |
+| Q | wyjście (Home) |
+
+## Architektura i etapy
+
+- `docs/audit.md` — ETAP 1: audyt Gh0st OS, sprzętu i repozytoriów Cardputer Zero
+  (macierz zgodności platform, ograniczenia, ryzyka).
+- `docs/architecture.md` — moduły, kontrakt backendu, display manager, testy, roadmap.
+- `docs/platforms.md` — żywa checklista zgodności platform (uzupełniana po testach na sprzęcie).
+
+| Etap | Zakres | Status |
+|---|---|---|
+| 1 | Audyt środowiska i ekosystemu | ✅ `docs/audit.md` |
+| 2 | Minimalny launcher (UI, skan, biblioteka, procesy, config, klawiatura) | ✅ `make test` (105 testów), symulator |
+| 3 | Emulator Manager: RetroArch (NES…PS1) + DOSBox + ScummVM | ✅ detekcja/argv/eksport configów; ⏳ test na urządzeniu |
+| 4 | HDMI: hot-plug, przełączanie, polityki | ✅ detekcja DRM/uevent (mocksysfs w testach); ⏳ na sprzęcie |
+| 5 | Kontrolery USB/BT + profile mapowania | ⏳ |
+| 6–8 | PS1 po testach, optymalizacja, finalizacja | ⏳ |
+
+## Bezpieczeństwo
+
+- launcher tylko **czyta** pliki gier; nie usuwa zapisów bez potwierdzenia w UI;
+- nie pobiera BIOS/rdzeni/skryptów; nie używa `system()` — wyłącznie `execvp` z listy argv;
+- logi: `~/.local/share/gamehub-zero/logs/` (rotacja 512 KB × 5);
+- konfiguracja i biblioteka przeżywają awarię launchera (pliki na dysku).
+
+## Zrzuty (tryb `--sim`, panel 320×170)
+
+| Home | Biblioteka | Emulatory |
+|---|---|---|
+| ![home](docs/screens/home.png) | ![library](docs/screens/library.png) | ![emulators](docs/screens/emulators.png) |
+
+| Wyświetlacz | System | Dialog braku emulatora |
+|---|---|---|
+| ![display](docs/screens/display.png) | ![system](docs/screens/system.png) | ![dialog](docs/screens/dialog.png) |
+
+## Zasoby wbudowane (licencje)
+
+- **SQLite amalgamation** — domena publiczna (`vendor/sqlite-amalgamation-master/`)
+- **font8x8** (Daniel Hepper) — Public Domain (`vendor/font8x8-master/`)

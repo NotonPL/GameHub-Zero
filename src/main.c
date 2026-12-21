@@ -1,0 +1,187 @@
+/* GameHub Zero — punkt wejścia: inicjalizacja, pętla zdarzeń, tryb --sim. */
+#include "ui/gz_ui.h"
+#include "core/gz_log.h"
+#include "core/gz_scanner.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <signal.h>
+#include <poll.h>
+#include <unistd.h>
+#include <time.h>
+
+static volatile sig_atomic_t g_sig = 0;
+
+static void on_signal(int sig) { g_sig = sig; }
+
+static void usage(const char *argv0) {
+    printf("GameHub Zero %s — launcher gier dla M5Stack Cardputer Zero / Gh0st OS\n"
+           "Użycie: %s [opcje]\n"
+           "  --sim DIR     tryb symulacji: klatki BMP do DIR, klawisze ze stdin\n"
+           "                (linie: 'key <akcja>', 'wait <ms>', 'quit')\n"
+           "  --no-scan     nie skanuj gier przy starcie\n"
+           "  -v, --version wersja\n"
+           "  -h, --help    pomoc\n",
+           GZ_VERSION, argv0);
+}
+
+/* zapis klatki w trybie --sim */
+static void save_frame(gz_app *a) {
+    if (!a->sim_mode || !a->canvas) return;
+    char p[1024];
+    snprintf(p, sizeof p, "%s/frame_%04d.bmp", a->sim_dir, a->frame_no++);
+    gz_write_bmp(a->canvas, p);
+    snprintf(p, sizeof p, "%s/latest.bmp", a->sim_dir);
+    gz_write_bmp(a->canvas, p);
+}
+
+static long now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+static int run_sim(gz_app *a) {
+    gz_app_draw(a);
+    save_frame(a);
+
+    char line[256];
+    while (a->running && fgets(line, sizeof line, stdin)) {
+        gz_trim(line);
+        if (!line[0] || line[0] == '#') continue;
+
+        if (!strncmp(line, "wait ", 5)) {
+            long ms = atol(line + 5);
+            long until = now_ms() + (ms > 0 ? ms : 0);
+            while (now_ms() < until) {
+                gz_app_tick(a);
+                long left = until - now_ms();
+                struct timespec ts = { left / 1000, (left % 1000) * 1000000L };
+                if (left > 0) nanosleep(&ts, NULL);
+            }
+            gz_app_draw(a);
+            save_frame(a);
+            continue;
+        }
+        if (!strcmp(line, "quit") || !strcmp(line, "exit")) break;
+        if (!strcmp(line, "scan")) {
+            gz_scan_list sl;
+            if (gz_scan(a->paths.games, &sl) == 0) {
+                gz_library_sync(a->lib, &sl);
+                gz_scan_list_free(&sl);
+                gz_app_load_list(a);
+            }
+            gz_app_set_status(a, "Skan zakończony: %zu gier", a->list.len);
+            gz_app_draw(a);
+            save_frame(a);
+            continue;
+        }
+        if (!strcmp(line, "tick")) { gz_app_tick(a); continue; }
+
+        gz_input_event ev;
+        if (gz_input_sim_line(line, &ev)) {
+            gz_app_key(a, &ev);
+            gz_app_tick(a);
+            gz_app_draw(a);
+            save_frame(a);
+        }
+    }
+    GZ_INFO("sim: zapisano %d klatek", a->frame_no);
+    return 0;
+}
+
+static int run_live(gz_app *a) {
+    int infd = gz_input_fd(&a->input);
+    int uevfd = a->disp.uevent_fd;
+
+    gz_app_draw(a);
+    long last_tick = now_ms();
+
+    while (a->running && !g_sig) {
+        struct pollfd fds[3];
+        int nfds = 0;
+        int idx_in = -1, idx_uev = -1;
+        if (infd >= 0) {
+            fds[nfds].fd = infd;
+            fds[nfds].events = POLLIN;
+            idx_in = nfds++;
+        }
+        if (uevfd >= 0) {
+            fds[nfds].fd = uevfd;
+            fds[nfds].events = POLLIN;
+            idx_uev = nfds++;
+        }
+        int pr = poll(fds, (nfds_t)nfds, 500);
+
+        if (pr > 0 && idx_in >= 0 && (fds[idx_in].revents & POLLIN)) {
+            gz_input_event evs[16];
+            int n = gz_input_read(&a->input, evs, 16);
+            for (int i = 0; i < n; i++) gz_app_key(a, &evs[i]);
+        }
+        if (pr > 0 && idx_uev >= 0 && (fds[idx_uev].revents & POLLIN)) {
+            if (gz_display_wait(&a->disp, 0)) {
+                gz_app_set_status(a, "%s", gz_display_state_name(&a->disp));
+            }
+        }
+
+        long t = now_ms();
+        if (t - last_tick >= 1000) {
+            last_tick = t;
+            gz_app_tick(a);
+        }
+        if (a->need_redraw) gz_app_draw(a);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    int sim = 0, no_scan = 0;
+    const char *sim_dir = NULL;
+
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--sim")) {
+            sim = 1;
+            if (i + 1 < argc && argv[i + 1][0] != '-') sim_dir = argv[++i];
+        } else if (!strcmp(argv[i], "--no-scan")) {
+            no_scan = 1;
+        } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {
+            printf("gamehub-zero %s\n", GZ_VERSION);
+            return 0;
+        } else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+            usage(argv[0]);
+            return 0;
+        } else {
+            fprintf(stderr, "nieznana opcja: %s\n", argv[i]);
+            usage(argv[0]);
+            return 2;
+        }
+    }
+
+    if (sim && !sim_dir) sim_dir = "sim-frames";
+
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    signal(SIGPIPE, SIG_IGN);
+
+    if (sim) {
+        /* nie otwieraj prawdziwego framebuffera w symulacji */
+        setenv("LV_LINUX_FBDEV_DEVICE", "/dev/gz-sim-no-fb", 1);
+        if (gz_mkdirs(sim_dir, 0755) != 0) {
+            fprintf(stderr, "nie można utworzyć katalogu %s\n", sim_dir);
+            return 1;
+        }
+    }
+
+    gz_app app;
+    if (gz_app_init(&app, sim, sim_dir, no_scan) != 0) {
+        fprintf(stderr, "inicializacja nie powiodła się\n");
+        return 1;
+    }
+
+    int rc = sim ? run_sim(&app) : run_live(&app);
+
+    gz_app_free(&app);
+    GZ_INFO("GameHub Zero koniec (rc=%d)", rc);
+    return rc;
+}

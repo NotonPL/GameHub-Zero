@@ -1,0 +1,10 @@
+Package: gamehub-zero
+Version: 0.1.0
+Section: games
+Priority: optional
+Architecture: arm64
+Maintainer: GameHub Zero project <gamehub-zero@localhost>
+Description: Universal game launcher for M5Stack Cardputer Zero
+ GameHub Zero detects games in ~/Games and runs external emulator
+ backends (RetroArch, DOSBox, ScummVM, native Linux). Designed for
+ Gh0st OS / APPLaunch on the 320x170 panel, with HDMI hot-plug support.

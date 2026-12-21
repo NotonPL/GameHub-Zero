@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GameHub Zero
+Comment=Launcher gier retro i klasycznych gier DOS
+Exec=/usr/share/APPLaunch/bin/gamehub-zero
+Icon=share/images/gamehub-zero.png
+X-Gh0st-Screen=any
+X-Gh0st-Permissions=keyboard

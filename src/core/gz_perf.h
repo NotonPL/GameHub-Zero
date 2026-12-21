@@ -1,0 +1,21 @@
+/* GameHub Zero — Performance Manager: odczyt RAM/CPU (prompt §10). */
+#ifndef GZ_PERF_H
+#define GZ_PERF_H
+
+typedef struct {
+    long mem_total_kb;
+    long mem_avail_kb;
+    double cpu_percent;      /* od ostatniego wywołania (pierwsze = 0) */
+    double cpu_1m;           /* load average */
+    long uptime_s;
+} gz_perf_sample;
+
+/* Jednorazowy odczyt /proc (bez demonów). cpu_percent wymaga dwóch wywołań. */
+int gz_perf_read(gz_perf_sample *out);
+
+/* Prosty bufor historii do wykresu w UI (kolejka 60 próbek CPU%). */
+void  gz_perf_hist_push(double cpu);
+int   gz_perf_hist_len(void);
+double gz_perf_hist_at(int i);   /* 0 = najstarsza */
+
+#endif

@@ -1,0 +1,64 @@
+# GameHub Zero v0.1.0
+
+**Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero (Gh0st OS / APPLaunch).**
+
+Pierwsze wydanie: kompletny frontend (ETAP 1–2 + detekcja backendów ETAP 3)
+z gotowym pakietem `.deb` na architekturę **arm64**.
+
+## Pobranie
+
+`gamehub-zero_0.1.0_arm64.deb` — pobierz z załączników tego release'a
+(albo z katalogu `releases/` w repozytorium).
+
+```sh
+sha256sum gamehub-zero_0.1.0_arm64.deb
+# 8822ba241cd38dbe877acf430158e404170473190e4a3467d8d2973feb531f8e
+```
+
+## Instalacja na Cardputer Zero
+
+```sh
+sudo apt install ./gamehub-zero_0.1.0_arm64.deb
+```
+
+Aplikacja pojawi się w APPLaunch jako **GameHub Zero**
+(wpis `X-Gh0st-Screen=any`, `X-Gh0st-Permissions=keyboard` — bez roota).
+
+Wymagane emulatoro (osobno, launcher pokaże komunikat gdy ich brak):
+
+```sh
+sudo apt install retroarch dosbox scummvm
+```
+
+Następnie wrzuć gry do `~/Games/` (struktura katalogów w README) i uruchom
+launcher — sam zeskanuje bibliotekę.
+
+## Co robi
+
+- skanuje `~/Games/` i rozpoznaje platformy (NES, SNES, GB, GBC, GBA, SMS, GG,
+  MD, DOS — EXE/COM/BAT/ZIP, ScummVM, ELF Linux);
+- biblioteka w SQLite: ulubione, ostatnio grane, ręczna zmiana platformy/backendu;
+- uruchamia emulatory jako **osobne procesy** (RetroArch z generowanym
+  `--appendconfig`, DOSBox z generowanym `.conf`, ScummVM z pliku `.scummvm`);
+- panel 320×170 (fbdev) + wykrywanie HDMI (DRM sysfs + uevent, hot-plug);
+- klawiatura evdev + mapowanie w `~/Games/Config/keymap.json`;
+- zapisy/stany w `~/Games/Saves|States`, logi w `~/.local/share/gamehub-zero/logs/`.
+
+## Znane ograniczenia (jawne)
+
+- **Nie testowano na fizycznym urządzeniu** — checklist w `docs/platforms.md`.
+- PSP/NDS poza zakresem (512 MB / Cortex-A53 1 GHz); PS1 wymaga pomiarów.
+- Brak emulatorów = komunikat w UI, nigdy awaria launchera.
+- Obraz HDMI w trakcie gry: polityka `ask|keep|relaunch` (ETAP 4 na sprzęcie).
+
+## Budowanie od zera
+
+```sh
+make test          # testy (107 assertionów)
+pip install ziglang
+make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
+BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
+```
+
+Dokumentacja: `docs/audit.md` (audyt Gh0st OS i ekosystemu),
+`docs/architecture.md` (moduły i kontrakt backendów), `README.md`.

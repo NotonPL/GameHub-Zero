@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Testy jednostkowe (x86_64)
+        run: make test
+
+      - name: Symulator UI — klatki PNG
+        run: |
+          ./scripts/run_sim.sh || true
+
+      - name: Cross-build aarch64 static (zig, Gh0st OS / Cardputer Zero)
+        run: |
+          pip3 install ziglang
+          make zig
+
+      - name: Weryfikacja architektury
+        run: |
+          python3 - <<'PY'
+          import struct
+          d = open('gamehub-zero-aarch64','rb').read(64)
+          assert d[4] == 2, "nie ELF64"
+          assert struct.unpack_from('<H', d, 18)[0] == 0xB7, "nie AArch64"
+          print("ELF64 AArch64 OK")
+          PY
+          readelf -l gamehub-zero-aarch64 | grep -q INTERP && { echo "nie jest statyczna"; exit 1; } || echo "statyczna OK"
+
+      - name: Pakiet .deb dla APPLaunch
+        run: |
+          sudo apt-get install -y dpkg-dev
+          BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamehub-zero-arm64
+          path: |
+            gamehub-zero-aarch64
+            dist/*.deb

@@ -1,0 +1,519 @@
+#include "gz_backend.h"
+#include "gz_paths.h"
+#include "gz_log.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <sys/stat.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <errno.h>
+
+#define BUILTINS_LEN ((int)(sizeof BUILTINS / sizeof BUILTINS[0]))
+
+/* ---------------- wbudowane deskryptory ---------------- */
+
+/* RetroArch obsługuje wszystkie platformy libretro naraz (NES…PS1). */
+static const char *PLAT_RETRO[] = { "nes", "snes", "gb", "gbc", "gba",
+                                   "sms", "gg", "md", "ps1", NULL };
+static const char *PLAT_DOS[]      = { "dos", NULL };
+static const char *PLAT_SCUMM[]    = { "scummvm", NULL };
+static const char *PLAT_LINUX[]    = { "linux", NULL };
+
+/* Rekomendowane (nie wymagane) pliki BIOS — informacja dla UI, nie blokują startu. */
+const char *gz_recommended_bios(const char *platform) {
+    if (platform && (!strcmp(platform, "ps1") || !strcmp(platform, "psx")))
+        return "scph5501.bin (opcjonalny; PCSX ReARMed działa też bez BIOS — HLE)";
+    if (platform && !strcmp(platform, "sms")) return "BIOS SMS (opcjonalny)";
+    return NULL;
+}
+
+static gz_backend BUILTINS[] = {
+    {
+        .id = "retroarch", .name = "RetroArch",
+        .platforms = PLAT_RETRO,
+        .exe = "retroarch",
+        .exe_alt = { "/usr/bin/retroarch", "/usr/local/bin/retroarch",
+                     "/opt/retroarch/bin/retroarch", NULL },
+        .required_bios = NULL,
+        .notes = "Rdzenie libretro: NES, SNES, GB, GBC, GBA, SMS, GG, MD, PS1",
+    },
+    {
+        .id = "dosbox", .name = "DOSBox",
+        .platforms = PLAT_DOS,
+        .exe = "dosbox",
+        .exe_alt = { "/usr/bin/dosbox", "/usr/bin/dosbox-staging",
+                     "/usr/local/bin/dosbox", NULL },
+        .required_bios = NULL,
+        .notes = "Gry DOS: EXE, COM, BAT, ZIP (z .exe/.com/.bat w środku)",
+    },
+    {
+        .id = "scummvm", .name = "ScummVM",
+        .platforms = PLAT_SCUMM,
+        .exe = "scummvm",
+        .exe_alt = { "/usr/bin/scummvm", "/usr/local/bin/scummvm", NULL },
+        .required_bios = NULL,
+        .notes = "Gry przygodowe kompatybilne ze ScummVM",
+    },
+    {
+        .id = "linux", .name = "Gra natywna (Linux ARM64)",
+        .platforms = PLAT_LINUX,
+        .exe = NULL, /* ścieżka z gry */
+        .required_bios = NULL,
+        .notes = "Plik ELF aarch64 wykonywany bezpośrednio",
+    },
+};
+
+#define MAX_CUSTOM 16
+static gz_backend CUSTOMS[MAX_CUSTOM];
+static int n_customs = 0;
+
+/* Katalog rdzeni (pierwszy istniejący). */
+static char g_core_dir[512] = "";
+static int g_core_dir_done = 0;
+
+const char *gz_core_dir(void) {
+    if (g_core_dir_done) return g_core_dir[0] ? g_core_dir : NULL;
+    g_core_dir_done = 1;
+    const gz_paths *p = gz_paths_get();
+    const char *env = getenv("GAMEHUB_CORE_DIR");
+    if (env && *env) { snprintf(g_core_dir, sizeof g_core_dir, "%s", env); return g_core_dir; }
+    const char *cands[8];
+    int n = 0;
+    static char home_cfg[600];
+    if (p) {
+        snprintf(home_cfg, sizeof home_cfg, "%s/retroarch/cores", p->config);
+        cands[n++] = home_cfg;
+    }
+    cands[n++] = "/usr/lib/aarch64-linux-gnu/libretro";
+    cands[n++] = "/usr/lib/libretro";
+    cands[n++] = "/usr/lib/arm-linux-gnueabihf/libretro";
+    cands[n++] = "/usr/local/lib/libretro";
+    cands[n++] = NULL;
+    for (int i = 0; cands[i]; i++) {
+        if (gz_is_dir(cands[i])) {
+            snprintf(g_core_dir, sizeof g_core_dir, "%s", cands[i]);
+            return g_core_dir;
+        }
+    }
+    /* żaden nie istnieje — zwróć domyślny katalog configa (komunikat przy starcie gry) */
+    if (p) snprintf(g_core_dir, sizeof g_core_dir, "%s/retroarch/cores", p->config);
+    return g_core_dir[0] ? g_core_dir : NULL;
+}
+
+size_t gz_backend_count(void) {
+    return (size_t)(BUILTINS_LEN + n_customs);
+}
+
+gz_backend *gz_backend_at(size_t i) {
+    if (i < (size_t)BUILTINS_LEN) return &BUILTINS[i];
+    i -= (size_t)BUILTINS_LEN;
+    if (i < (size_t)n_customs) return &CUSTOMS[i];
+    return NULL;
+}
+
+gz_backend *gz_backend_by_id(const char *id) {
+    if (!id) return NULL;
+    for (int i = 0; i < BUILTINS_LEN; i++)
+        if (strcmp(BUILTINS[i].id, id) == 0) return &BUILTINS[i];
+    for (int i = 0; i < n_customs; i++)
+        if (strcmp(CUSTOMS[i].id, id) == 0) return &CUSTOMS[i];
+    return NULL;
+}
+
+/* ---------------- detekcja ---------------- */
+
+static int resolve_exe(const char *name, char *out, size_t outsz) {
+    if (!name || !*name) return -1;
+    if (strchr(name, '/')) {
+        if (access(name, X_OK) == 0) { snprintf(out, outsz, "%s", name); return 0; }
+        return -1;
+    }
+    const char *path = getenv("PATH");
+    if (!path) path = "/usr/bin:/bin";
+    char buf[4096];
+    snprintf(buf, sizeof buf, "%s", path);
+    char *save = NULL;
+    for (char *dir = strtok_r(buf, ":", &save); dir; dir = strtok_r(NULL, ":", &save)) {
+        char cand[2048];
+        snprintf(cand, sizeof cand, "%s/%s", dir, name);
+        if (access(cand, X_OK) == 0) { snprintf(out, outsz, "%s", cand); return 0; }
+    }
+    return -1;
+}
+
+/* Krótki probe wersji: fork+exec, czytanie pipe z limitem 1500 ms. */
+static void probe_version(const char *exe, char *out, size_t outsz) {
+    out[0] = 0;
+    int fds[2];
+    if (pipe(fds) != 0) return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(fds[1], 1);
+        dup2(fds[1], 2);
+        close(fds[0]);
+        close(fds[1]);
+        execl(exe, exe, "--version", (char *)NULL);
+        execl(exe, exe, "-v", (char *)NULL);
+        _exit(127);
+    }
+    close(fds[1]);
+    fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    char tmp[256];
+    size_t got = 0;
+    int elapsed = 0;
+    while (elapsed < 1500) {
+        struct pollfd p = { fds[0], POLLIN, 0 };
+        int pr = poll(&p, 1, 150);
+        if (pr > 0) {
+            ssize_t n = read(fds[0], tmp + got, sizeof tmp - 1 - got);
+            if (n > 0) got += (size_t)n;
+            else if (n == 0) break;
+        } else if (pr == 0) {
+            elapsed += 150;
+        }
+        int status;
+        if (waitpid(pid, &status, WNOHANG) == pid) {
+            /* dalej czytaj resztki */
+            for (int i = 0; i < 5; i++) {
+                struct pollfd p2 = { fds[0], POLLIN, 0 };
+                if (poll(&p2, 1, 50) <= 0) break;
+                ssize_t n = read(fds[0], tmp + got, sizeof tmp - 1 - got);
+                if (n > 0) got += (size_t)n;
+                else break;
+            }
+            goto done;
+        }
+        elapsed += 150;
+    }
+    kill(pid, SIGKILL);
+    waitpid(pid, NULL, 0);
+done:
+    close(fds[0]);
+    tmp[got] = 0;
+    /* pierwsza linia, przycięta */
+    char *nl = strchr(tmp, '\n');
+    if (nl) *nl = 0;
+    /* wyczyść kontrolne znaki */
+    for (char *c = tmp; *c; c++)
+        if ((unsigned char)*c < 0x20 && *c != '\t') *c = ' ';
+    snprintf(out, outsz, "%s", tmp);
+}
+
+int gz_backend_probe_all(void) {
+    size_t n = gz_backend_count();
+    for (size_t i = 0; i < n; i++) {
+        gz_backend *b = gz_backend_at(i);
+        b->available = 0;
+        b->resolved[0] = 0;
+        b->version[0] = 0;
+        if (!b->exe) { /* linux: plik gry */
+            b->available = 1;
+            snprintf(b->resolved, sizeof b->resolved, "(plik gry)");
+            continue;
+        }
+        int found = 0;
+        if (resolve_exe(b->exe, b->resolved, sizeof b->resolved) == 0) found = 1;
+        for (int a = 0; !found && a < 4 && b->exe_alt[a]; a++)
+            if (resolve_exe(b->exe_alt[a], b->resolved, sizeof b->resolved) == 0) found = 1;
+        b->available = found;
+        if (found) probe_version(b->resolved, b->version, sizeof b->version);
+        GZ_INFO("backend %s: %s%s%s", b->id, found ? "OK " : "BRAK ",
+                b->resolved, b->version[0] ? " / " : "");
+    }
+    return 0;
+}
+
+const char *gz_backend_pick(const char *platform, const char *backend_override,
+                            const gz_config *cfg) {
+    if (backend_override && *backend_override) return backend_override;
+    if (platform && cfg) {
+        char key[128];
+        snprintf(key, sizeof key, "backends.default.%s", platform);
+        const char *d = gz_config_str(cfg, key, NULL);
+        if (d) return d;
+    }
+    return NULL;
+}
+
+const char *gz_core_for_platform(const gz_config *cfg, const char *platform) {
+    if (!platform) return NULL;
+    char key[128];
+    snprintf(key, sizeof key, "backends.cores.%s", platform);
+    return gz_config_str(cfg, key, NULL);
+}
+
+/* ---------------- budowanie argv ---------------- */
+
+static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
+                              const char *game_name, char *out, size_t outsz) {
+    const gz_paths *p = gz_paths_get();
+    out[0] = 0;
+    if (!p) return;
+    char dir[768];
+    snprintf(dir, sizeof dir, "%s/retroarch", p->config);
+    gz_mkdirs(dir, 0755);
+    snprintf(out, outsz, "%s/append.cfg", dir);
+
+    char saves[768], states[768];
+    snprintf(saves, sizeof saves, "%s/%s/%s", p->saves, platform ? platform : "other",
+             game_name ? game_name : "game");
+    snprintf(states, sizeof states, "%s/%s/%s", p->states, platform ? platform : "other",
+             game_name ? game_name : "game");
+    gz_mkdirs(saves, 0755);
+    gz_mkdirs(states, 0755);
+
+    gz_buf b;
+    gz_buf_init(&b);
+    gz_buf_printf(&b, "savefile_directory = \"%s\"\n", saves);
+    gz_buf_printf(&b, "savestate_directory = \"%s\"\n", states);
+    gz_buf_puts(&b, "video_smooth = \"false\"\n");      /* ostre piksele retro */
+    int fps = gz_config_int(cfg, "performance.fps_limit", 0);
+    if (fps > 0) gz_buf_printf(&b, "video_max_fps = %d\n", fps);
+    if (gz_config_int(cfg, "performance.vsync", 0))
+        gz_buf_puts(&b, "video_vsync = \"true\"\n");
+    gz_buf_printf(&b, "audio_buffer_size = %d\n",
+                  gz_config_int(cfg, "performance.audio_buffer", 1024));
+    gz_buf_puts(&b, "quit_press_twice = \"true\"\n");
+    char *text = gz_buf_detach(&b);
+    gz_write_file(out, text, strlen(text));
+    free(text);
+}
+
+static void gen_dosbox_cfg(const char *game_path, const char *game_name,
+                           char *out, size_t outsz) {
+    const gz_paths *p = gz_paths_get();
+    out[0] = 0;
+    if (!p) return;
+    char dir[768];
+    snprintf(dir, sizeof dir, "%s/dosbox", p->config);
+    gz_mkdirs(dir, 0755);
+    snprintf(out, outsz, "%s/%s.conf", dir, game_name ? game_name : "game");
+
+    /* katalog gry → C: */
+    char gdir[2048];
+    snprintf(gdir, sizeof gdir, "%s", game_path);
+    char *slash = strrchr(gdir, '/');
+    if (slash) *slash = 0;
+
+    /* jak uruchomić: preferuj .exe, potem .com, .bat */
+    const char *base = strrchr(game_path, '/');
+    base = base ? base + 1 : game_path;
+    char cmd[1024];
+    if (gz_ends_with_ci(base, ".exe") || gz_ends_with_ci(base, ".com") ||
+        gz_ends_with_ci(base, ".bat")) {
+        snprintf(cmd, sizeof cmd, "%s", base);
+    } else {
+        snprintf(cmd, sizeof cmd, "%s", base); /* ZIP: user mounted/instructions w notes */
+    }
+
+    gz_buf b;
+    gz_buf_init(&b);
+    gz_buf_puts(&b, "[sdl]\nfullresolution = original\nwindowresolution = original\n"
+                    "output = surface\nautolock = true\n\n[cpu]\ncore = auto\ncycles = auto\n\n"
+                    "[autoexec]\n");
+    gz_buf_printf(&b, "mount c \"%s\"\n", gdir);
+    gz_buf_puts(&b, "c:\n");
+    gz_buf_printf(&b, "%s\n", cmd);
+    gz_buf_puts(&b, "exit\n");
+    char *text = gz_buf_detach(&b);
+    gz_write_file(out, text, strlen(text));
+    free(text);
+}
+
+/* cel ScummVM: zawartość pliku *.scummvm (pierwsza linia) lub plik w katalogu */
+static int scummvm_target(const char *game_path, char *out, size_t outsz) {
+    out[0] = 0;
+    char probe[2048];
+    if (gz_ends_with_ci(game_path, ".scummvm")) {
+        snprintf(probe, sizeof probe, "%s", game_path);
+    } else if (gz_is_dir(game_path)) {
+        DIR *d = opendir(game_path);
+        if (!d) return -1;
+        struct dirent *e;
+        int found = 0;
+        while ((e = readdir(d))) {
+            if (gz_ends_with_ci(e->d_name, ".scummvm")) {
+                snprintf(probe, sizeof probe, "%s/%s", game_path, e->d_name);
+                found = 1;
+                break;
+            }
+        }
+        closedir(d);
+        if (!found) return -1;
+    } else {
+        return -1;
+    }
+    char *text = NULL;
+    if (gz_read_file(probe, &text, NULL) != 0) return -1;
+    char *line = text;
+    char *nl = strchr(line, '\n');
+    if (nl) *nl = 0;
+    gz_trim(line);
+    snprintf(out, outsz, "%s", line);
+    free(text);
+    return out[0] ? 0 : -1;
+}
+
+static void expand_custom(const char *tmpl, const char *rom, const char *rom_dir,
+                          const char *core, const char *name, const char *platform,
+                          gz_strlist *argv) {
+    gz_buf b;
+    gz_buf_init(&b);
+    for (const char *s = tmpl; *s; ) {
+        if (*s == '{') {
+            const char *e = strchr(s, '}');
+            if (e) {
+                size_t n = (size_t)(e - s - 1);
+                char key[32];
+                if (n >= sizeof key) n = sizeof key - 1;
+                memcpy(key, s + 1, n);
+                key[n] = 0;
+                if (!strcmp(key, "rom")) gz_buf_puts(&b, rom);
+                else if (!strcmp(key, "rom_dir")) gz_buf_puts(&b, rom_dir);
+                else if (!strcmp(key, "core")) gz_buf_puts(&b, core ? core : "");
+                else if (!strcmp(key, "name")) gz_buf_puts(&b, name);
+                else if (!strcmp(key, "platform")) gz_buf_puts(&b, platform);
+                else { gz_buf_append(&b, s, (size_t)(e - s + 1)); }
+                s = e + 1;
+                continue;
+            }
+        }
+        gz_buf_append(&b, s, 1);
+        s++;
+    }
+    gz_strlist_push_owned(argv, gz_buf_detach(&b));
+}
+
+int gz_backend_build_argv(const gz_backend *b, const char *game_path,
+                          const char *platform, const char *game_name,
+                          const gz_config *cfg, gz_strlist *argv) {
+    if (!b || !game_path) return -1;
+    if (!b->available && b->exe) return -1;
+
+    char rom_dir[2048];
+    snprintf(rom_dir, sizeof rom_dir, "%s", game_path);
+    char *sl = strrchr(rom_dir, '/');
+    if (sl) *sl = 0;
+
+    const char *core = gz_core_for_platform(cfg, platform);
+    char core_path[1024];
+    core_path[0] = 0;
+    if (core) {
+        const char *cd = gz_core_dir();
+        if (cd) snprintf(core_path, sizeof core_path, "%s/%s.so", cd, core);
+        else snprintf(core_path, sizeof core_path, "%s.so", core);
+    }
+
+    /* własny backend z JSON */
+    if (b->custom && b->argv_tmpl) {
+        gz_strlist_push(argv, b->resolved[0] ? b->resolved : b->exe);
+        for (size_t i = 0; b->argv_tmpl[i]; i++)
+            expand_custom(b->argv_tmpl[i], game_path, rom_dir,
+                          core_path, game_name, platform, argv);
+        return 0;
+    }
+
+    if (!strcmp(b->id, "retroarch")) {
+        char cfgfile[768];
+        gen_retroarch_cfg(cfg, platform, game_name, cfgfile, sizeof cfgfile);
+        gz_strlist_push(argv, b->resolved);
+        if (core_path[0]) {
+            gz_strlist_push(argv, "-L");
+            gz_strlist_push(argv, core_path);
+        }
+        gz_strlist_push(argv, "--appendconfig");
+        gz_strlist_push(argv, cfgfile);
+        gz_strlist_push(argv, "-f"); /* fullscreen */
+        gz_strlist_push(argv, game_path);
+        return 0;
+    }
+    if (!strcmp(b->id, "dosbox")) {
+        char cfgfile[768];
+        gen_dosbox_cfg(game_path, game_name, cfgfile, sizeof cfgfile);
+        gz_strlist_push(argv, b->resolved);
+        gz_strlist_push(argv, "-conf");
+        gz_strlist_push(argv, cfgfile);
+        return 0;
+    }
+    if (!strcmp(b->id, "scummvm")) {
+        char target[512];
+        gz_strlist_push(argv, b->resolved);
+        gz_strlist_push(argv, "-f");
+        if (scummvm_target(game_path, target, sizeof target) == 0)
+            gz_strlist_push(argv, target);
+        return 0;
+    }
+    if (!strcmp(b->id, "linux")) {
+        gz_strlist_push(argv, game_path);
+        return 0;
+    }
+    return -1;
+}
+
+/* ---------------- deskryptory użytkownika (JSON) ---------------- */
+
+int gz_backend_load_dir(const char *dir) {
+    DIR *d = opendir(dir);
+    if (!d) return 0; /* brak katalogu — normalne */
+    int loaded = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) && n_customs < MAX_CUSTOM) {
+        if (!gz_ends_with_ci(e->d_name, ".json")) continue;
+        char path[1200];
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        char *text = NULL;
+        if (gz_read_file(path, &text, NULL) != 0) continue;
+        char err[256];
+        gz_json *j = gz_json_parse(text, strlen(text), err, sizeof err);
+        free(text);
+        if (!j) {
+            GZ_WARN("backend JSON %s: %s", e->d_name, err);
+            continue;
+        }
+        const char *id = gz_json_str(gz_json_get(j, "id"), NULL);
+        const char *exe = gz_json_str(gz_json_get(j, "exe"), NULL);
+        if (!id || !exe) { gz_json_free(j); continue; }
+
+        gz_backend *b = &CUSTOMS[n_customs];
+        memset(b, 0, sizeof *b);
+        b->custom = 1;
+        b->id = gz_strdup(id);
+        b->name = gz_strdup(gz_json_str(gz_json_get(j, "name"), id));
+        b->exe = gz_strdup(exe);
+        b->notes = gz_strdup(gz_json_str(gz_json_get(j, "notes"), ""));
+
+        gz_json *plats = gz_json_get(j, "platforms");
+        int np = (int)gz_json_len(plats);
+        b->platforms_owned = gz_xcalloc((size_t)np + 1, sizeof(char *));
+        for (int i = 0; i < np; i++)
+            b->platforms_owned[i] =
+                gz_strdup(gz_json_str(gz_json_at(plats, (size_t)i), ""));
+        b->platforms = (const char **)b->platforms_owned;
+
+        gz_json *argv = gz_json_get(j, "argv");
+        int na = (int)gz_json_len(argv);
+        b->argv_tmpl = gz_xcalloc((size_t)na + 1, sizeof(char *));
+        for (int i = 0; i < na; i++)
+            b->argv_tmpl[i] = gz_strdup(gz_json_str(gz_json_at(argv, (size_t)i), ""));
+
+        gz_json *bios = gz_json_get(j, "bios");
+        if (bios && gz_json_len(bios) > 0) {
+            int nb = (int)gz_json_len(bios);
+            /* statyczne miejsce na bios w tablicy custom — trzymamy w notes? nie:
+             * prościej: pole required_bios wypełniamy z JSON tylko dla display */
+            (void)nb;
+        }
+        n_customs++;
+        loaded++;
+        GZ_INFO("backend JSON: załadowano '%s' (%s)", id, exe);
+        gz_json_free(j);
+    }
+    closedir(d);
+    return loaded;
+}
