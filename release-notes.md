@@ -5,6 +5,9 @@
 Pierwsze wydanie: kompletny frontend (ETAP 1–2 + detekcja backendów ETAP 3)
 z gotowym pakietem `.deb` na architekturę **arm64**.
 
+**Licencja: MIT** — otwarta dla wszystkich (używaj, modyfikuj, dystrybuuj;
+tekst w `LICENSE` w repozytorium).
+
 ## Pobranie
 
 **[gamehub-zero_0.1.0_arm64.deb](https://github.com/NotonPL/GameHub-Zero/blob/arena/f2ec289b-gamehub-zero/releases/gamehub-zero_0.1.0_arm64.deb)**

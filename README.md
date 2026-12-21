@@ -162,6 +162,12 @@ platforma → rdzeń, warianty i rozwiązywanie problemów:
 |---|---|---|
 | ![display](docs/screens/display.png) | ![system](docs/screens/system.png) | ![dialog](docs/screens/dialog.png) |
 
+## Licencja
+
+**MIT** — otwarta dla wszystkich: możesz używać, modyfikować i
+dystrybuować (także komercyjnie), pod warunkiem zachowania informacji
+o autorstwie. Pełny tekst: [`LICENSE`](LICENSE).
+
 ## Zasoby wbudowane (licencje)
 
 - **SQLite amalgamation** — domena publiczna (`vendor/sqlite-amalgamation-master/`)
