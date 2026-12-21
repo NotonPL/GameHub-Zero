@@ -209,6 +209,10 @@ static int is_skipped_root(const char *rel) {
     return 0;
 }
 
+int gz_scan_skipped(const char *rel) {
+    return rel && *rel ? is_skipped_root(rel) : 0;
+}
+
 static void scan_dir(const char *games_root, const char *dir, const char *rel,
                      gz_scan_list *out, int depth) {
     (void)games_root;

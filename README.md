@@ -108,7 +108,7 @@ Brakujący emulator = komunikat w UI („Brak emulatora: apt install …"), nigd
 | Etap | Zakres | Status |
 |---|---|---|
 | 1 | Audyt środowiska i ekosystemu | ✅ `docs/audit.md` |
-| 2 | Minimalny launcher (UI, skan, biblioteka, procesy, config, klawiatura) | ✅ `make test` (105 testów), symulator |
+| 2 | Minimalny launcher (UI, skan, biblioteka, procesy, config, klawiatura) | ✅ `make test` (120 testów), symulator |
 | 3 | Emulator Manager: RetroArch (NES…PS1) + DOSBox + ScummVM | ✅ detekcja/argv/eksport configów; ⏳ test na urządzeniu |
 | 4 | HDMI: hot-plug, przełączanie, polityki | ✅ detekcja DRM/uevent (mocksysfs w testach); ⏳ na sprzęcie |
 | 5 | Kontrolery USB/BT + profile mapowania | ⏳ |

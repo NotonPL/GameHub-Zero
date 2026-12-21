@@ -2,6 +2,7 @@
 #include "ui/gz_ui.h"
 #include "core/gz_log.h"
 #include "core/gz_scanner.h"
+#include "core/gz_watch.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -95,13 +96,20 @@ static int run_live(gz_app *a) {
     int infd = gz_input_fd(&a->input);
     int uevfd = a->disp.uevent_fd;
 
+    /* auto-wykrywanie nowych gier (inotify) — gra wrzucona do ~/Games
+     * pojawia się w bibliotece bez restartu i bez ręcznego skanu */
+    gz_watch watch;
+    int watch_ok = gz_watch_open(&watch, a->paths.games) == 0;
+    int watch_dirty = 0;
+    long watch_ev_ms = 0;
+
     gz_app_draw(a);
     long last_tick = now_ms();
 
     while (a->running && !g_sig) {
-        struct pollfd fds[3];
+        struct pollfd fds[4];
         int nfds = 0;
-        int idx_in = -1, idx_uev = -1;
+        int idx_in = -1, idx_uev = -1, idx_watch = -1;
         if (infd >= 0) {
             fds[nfds].fd = infd;
             fds[nfds].events = POLLIN;
@@ -111,6 +119,11 @@ static int run_live(gz_app *a) {
             fds[nfds].fd = uevfd;
             fds[nfds].events = POLLIN;
             idx_uev = nfds++;
+        }
+        if (watch_ok && gz_watch_fd(&watch) >= 0) {
+            fds[nfds].fd = gz_watch_fd(&watch);
+            fds[nfds].events = POLLIN;
+            idx_watch = nfds++;
         }
         int pr = poll(fds, (nfds_t)nfds, 500);
 
@@ -124,14 +137,27 @@ static int run_live(gz_app *a) {
                 gz_app_set_status(a, "%s", gz_display_state_name(&a->disp));
             }
         }
+        if (pr > 0 && idx_watch >= 0 && (fds[idx_watch].revents & POLLIN)) {
+            if (gz_watch_drain(&watch)) {
+                watch_dirty = 1;
+                watch_ev_ms = now_ms();
+            }
+        }
 
         long t = now_ms();
+        /* debounce: skan 800 ms po ostatnim zdarzeniu (koniec kopiowania ROM) */
+        if (watch_dirty && t - watch_ev_ms >= 800) {
+            watch_dirty = 0;
+            gz_app_rescan(a);
+            if (gz_watch_refresh(&watch) != 0) watch_ok = 0;
+        }
         if (t - last_tick >= 1000) {
             last_tick = t;
             gz_app_tick(a);
         }
         if (a->need_redraw) gz_app_draw(a);
     }
+    if (watch_ok) gz_watch_close(&watch);
     return 0;
 }
 

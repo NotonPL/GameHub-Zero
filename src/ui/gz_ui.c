@@ -77,6 +77,20 @@ int gz_app_load_list(gz_app *a) {
     return rc;
 }
 
+int gz_app_rescan(gz_app *a) {
+    gz_scan_list sl;
+    if (gz_scan(a->paths.games, &sl) != 0) {
+        gz_app_set_status(a, "Skan nie powiódł się");
+        return -1;
+    }
+    gz_library_sync(a->lib, &sl);
+    gz_scan_list_free(&sl);
+    gz_app_load_list(a);
+    gz_app_set_status(a, "Skan: %zu gier", a->list.len);
+    a->need_redraw = 1;
+    return 0;
+}
+
 /* ---------------- HOME ---------------- */
 
 typedef struct {
@@ -982,18 +996,9 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                         gz_config_set_int(&a->cfg, "performance.show_stats", v);
                         break;
                     }
-                    case 5: {
-                        gz_scan_list sl;
-                        if (gz_scan(a->paths.games, &sl) == 0) {
-                            gz_library_sync(a->lib, &sl);
-                            gz_scan_list_free(&sl);
-                            gz_app_load_list(a);
-                            gz_app_set_status(a, "Skan zakończony: %zu gier", a->list.len);
-                        } else {
-                            gz_app_set_status(a, "Skan nie powiódł się");
-                        }
+                    case 5:
+                        gz_app_rescan(a);
                         break;
-                    }
                     case 6:
                         if (gz_config_save(&a->cfg) == 0)
                             gz_app_set_status(a, "Zapisano config");

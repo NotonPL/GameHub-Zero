@@ -83,6 +83,8 @@ void gz_app_tick(gz_app *a);                 /* ~1× na sekundę */
 void gz_app_set_status(gz_app *a, const char *fmt, ...);
 void gz_app_dialog(gz_app *a, const char *title, const char *fmt, ...);
 int  gz_app_load_list(gz_app *a);
+/* Pełny skan ~/Games + sync bazy + odświeżenie listy (settings / inotify). */
+int  gz_app_rescan(gz_app *a);
 void gz_app_launch(gz_app *a, const gz_game *g);
 
 #endif

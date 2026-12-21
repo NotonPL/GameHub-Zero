@@ -10,6 +10,7 @@
 #include "../src/core/gz_display.h"
 #include "../src/core/gz_input.h"
 #include "../src/core/gz_runner.h"
+#include "../src/core/gz_watch.h"
 #include "../src/ui/gz_render.h"
 
 #include <stdio.h>
@@ -458,6 +459,52 @@ static void test_backend(void) {
     unsetenv("GAMEHUB_HOME");
 }
 
+/* ---------- watch (inotify) ---------- */
+static void test_watch(void) {
+    char home[] = "/tmp/gz-watch-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "mkdtemp");
+    char games[300], nes[340], cfg[340], snes[340];
+    snprintf(games, sizeof games, "%s/Games", home);
+    snprintf(nes, sizeof nes, "%s/NES", games);
+    snprintf(cfg, sizeof cfg, "%s/Config", games);
+    snprintf(snes, sizeof snes, "%s/SNES", games);
+    CHECK(gz_mkdirs(nes, 0755) == 0 && gz_mkdirs(cfg, 0755) == 0, "dirs");
+
+    gz_watch w;
+    CHECK(gz_watch_open(&w, games) == 0, "watch open");
+    CHECK(gz_watch_fd(&w) >= 0, "watch fd");
+
+    /* nowa gra -> wykryta */
+    char f[400];
+    snprintf(f, sizeof f, "%s/new.nes", nes);
+    CHECK(gz_write_file(f, "ROM", 3) == 0, "create rom");
+    CHECK(gz_watch_drain(&w) == 1, "rom change detected");
+    CHECK(gz_watch_drain(&w) == 0, "drained");
+
+    /* zmiana w Config (zapis configa) -> ignorowana */
+    snprintf(f, sizeof f, "%s/config.json", cfg);
+    gz_write_file(f, "{}", 2);
+    CHECK(gz_watch_drain(&w) == 0, "config ignored");
+
+    /* zmiana w Saves (emulator zapisuje) -> ignorowana */
+    char saves[340];
+    snprintf(saves, sizeof saves, "%s/Saves", games);
+    gz_mkdirs(saves, 0755);
+    gz_watch_close(&w);
+    CHECK(gz_watch_open(&w, games) == 0, "reopen without Saves watch");
+    snprintf(f, sizeof f, "%s/x.srm", saves);
+    gz_write_file(f, "SRAM", 4);
+    CHECK(gz_watch_drain(&w) == 0, "saves ignored");
+
+    /* nowy katalog po refresh -> też widoczny */
+    CHECK(gz_mkdirs(snes, 0755) == 0, "new platform dir");
+    CHECK(gz_watch_refresh(&w) == 0, "refresh");
+    snprintf(f, sizeof f, "%s/game.sfc", snes);
+    gz_write_file(f, "ROM", 3);
+    CHECK(gz_watch_drain(&w) == 1, "new dir change detected");
+    gz_watch_close(&w);
+}
+
 /* ---------- runner ---------- */
 static void test_runner(void) {
     gz_strlist argv;
@@ -501,6 +548,7 @@ int main(void) {
     test_input();
     test_render();
     test_backend();
+    test_watch();
     test_runner();
     printf("Wynik: %d OK, %d FAIL\n", g_ok, g_fail);
     return g_fail ? 1 : 0;

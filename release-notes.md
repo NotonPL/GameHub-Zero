@@ -12,7 +12,7 @@ z gotowym pakietem `.deb` na architekturę **arm64**.
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# 8822ba241cd38dbe877acf430158e404170473190e4a3467d8d2973feb531f8e
+# 1cd434ccc04716ca08f94f5d03dc49d13fb8f5dc95b9b14294e81bcdb7a1f7bd
 ```
 
 ## Instalacja na Cardputer Zero
@@ -35,6 +35,8 @@ launcher — sam zeskanuje bibliotekę.
 
 ## Co robi
 
+- **auto-wykrywanie nowych gier (inotify)** — plik wrzucony do `~/Games/`
+  pojawia się w bibliotece w ~1 s, bez restartu i bez ręcznego skanu;
 - skanuje `~/Games/` i rozpoznaje platformy (NES, SNES, GB, GBC, GBA, SMS, GG,
   MD, DOS — EXE/COM/BAT/ZIP, ScummVM, ELF Linux);
 - biblioteka w SQLite: ulubione, ostatnio grane, ręczna zmiana platformy/backendu;
@@ -54,7 +56,7 @@ launcher — sam zeskanuje bibliotekę.
 ## Budowanie od zera
 
 ```sh
-make test          # testy (107 assertionów)
+make test          # testy (120 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
