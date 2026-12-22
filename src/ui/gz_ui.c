@@ -129,9 +129,14 @@ static void draw_statusbar(gz_app *a, const char *title, const char *hints) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int th = GZ_FONT_H * sc;
-    /* pasek tytułu */
+    /* pasek tytułu (diagnostyka: ostatni klawisz przez5 s po naciśnięciu) */
     gz_fill_rect(c, 0, 0, c->w, th + 4, C_SEL);
-    gz_draw_text(c, 4, 2, title, C_ACC, sc);
+    char tbuf[110];
+    if (a->input.last_key >= 0 && time(NULL) - a->input.last_key_t < 5)
+        snprintf(tbuf, sizeof tbuf, "%s · K%d", title, a->input.last_key);
+    else
+        snprintf(tbuf, sizeof tbuf, "%s", title);
+    gz_draw_text(c, 4, 2, tbuf, C_ACC, sc);
     /* status po prawej: HDMI / RAM */
     gz_perf_sample ps;
     gz_perf_read(&ps);
@@ -519,6 +524,12 @@ static void draw_inputs(gz_app *a) {
         gz_draw_text_clip(c, 6, y, c->w - 12, l, C_DIM, sc);
     }
     y += rh + 4;
+    if (a->input.last_key >= 0) {
+        snprintf(l, sizeof l, T("Last key: %d (5s in title)", "Ostatni klawisz: %d (w tytule 5s)"),
+                 a->input.last_key);
+        gz_draw_text_clip(c, 6, y, c->w - 12, l, C_OK, sc);
+        y += rh;
+    }
 
     gz_draw_text(c, 6, y, T("Detected inputs:", "Wykryte wejścia:"), C_FG, sc);
     y += rh;

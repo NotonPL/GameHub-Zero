@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# 599c0da5c91e17e300b62a0c615acea376de0d4ee1747400731b8174a9de2540
+# 321799ad1fbaf5d5a865d458bfa9d1374f03f84ce94421e93ebcd7b0fabd357b
 ```
 
 ## Instalacja na Cardputer Zero
@@ -39,6 +39,25 @@ sudo apt install retroarch dosbox scummvm
 
 Następnie wrzuć gry do `~/Games/` (struktura katalogów w README) i uruchom
 launcher — sam zeskanuje bibliotekę.
+
+## Poprawka: klawiatura na urządzeniu
+
+Po audycie reguły4 wcisnąłem zbyt twardą walidację (odmowa, gdy
+urządzenie nie zgłasza `KEY_A`) — na Cardputer Zero to wyłączyło
+wejście. Teraz:
+
+- ścieżki kontraktu (env → `cardputer-zero-internal` → `by-path`)
+  otwieramy **bez odmowy**;
+- awaryjny skan `event*` (jak w starej wersji) tylko gdy żadna ze
+  ścieżek kontraktu nie istnieje — logowane jako WARN;
+- diagnostyka: **ostatni klawisz pokazuje się w tytule przez5 s**
+  (np. `GameHub Zero · K42`), na Kontrolerach pełna linia, a
+  `GAMEHUB_LOG=debug` zapisuje surowe `code=`/`val=` do logu;
+- log startu mówi dokładnie, której ścieżki próbowano i czego brak.
+
+**Jeśli nadal nie działa:** wyślij `tail -30
+~/.local/share/gamehub-zero/logs/gamehub-YYYYMMDD.log` oraz wynik
+`grep -E "N:|H:" /proc/bus/input/devices`.
 
 ## Zgodność ze skillami Gh0st (`gh0st-app`)
 

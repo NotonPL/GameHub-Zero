@@ -31,6 +31,8 @@ typedef struct {
     char devname[128];
     int  map[768];                 /* KEY_* → gz_action (KEY_CNT<768) */
     int  shift;                    /* stan Shift */
+    int  last_key;                 /* ostatni odczytany keycode (-1 = brak) */
+    long last_key_t;               /* time() ostatniego naciśnięcia */
     /* lista wykrytych urządzeń wejściowych (dla UI Controllers) */
     int  ndev;
     char devices[GZ_MAX_DEVICES][2][128]; /* [i][0]=ścieżka, [i][1]=nazwa */

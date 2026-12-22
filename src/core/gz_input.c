@@ -14,6 +14,7 @@ int gz_input_keyname_from_code(int code, char *out, size_t outsz);
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <time.h>
 #include <sys/ioctl.h>
 #include <linux/input.h>
 
@@ -118,67 +119,100 @@ static int device_has_keys(const char *path) {
     return has_letters ? 1 : 0;
 }
 
-static void device_name_of(const char *path, char *out, size_t outsz) {
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) { snprintf(out, outsz, "?"); return; }
-    char name[128] = "?";
-    ioctl(fd, EVIOCGNAME(sizeof name - 1), name);
-    close(fd);
-    snprintf(out, outsz, "%s", name);
-}
-
 int gz_input_init(gz_input *in) {
     memset(in, 0, sizeof *in);
     in->fd = -1;
+    in->last_key = -1;
+    in->last_key_t = 0;
     set_default_map(in);
 
-    /* Wybór urządzenia wg reguły gh0st-app (skill, reguła4):
-     * env → DWIE stałe ścieżki urządzenia; nigdy eventN po numerze
-     * (numeracja się zmienia między bootami) i BEZ skanowania
-     * /dev/input — na ekranie Kontrolery pokazujemy wyłącznie
-     * faktycznie używane wejście. */
+    /* Wybór urządzenia wg reguły gh0st-app4: env → dwie stałe ścieżki.
+     * Ostatnia deska: skan event* z kontrolą liter — TYLKO gdy ścieżki
+     * kontraktu nie istnieją (żeby klawiatura działała też tam, gdzie
+     * udev nie utworzył symlinków); zgłaszane jako WARN w logu.
+     * Otwartej ścieżki kontraktu NIE odrzucamy (poprzednia wersja
+     * wymagała KEY_A i padła na urządzeniu użytkownika). */
     const char *env = getenv("LV_LINUX_KEYBOARD_DEVICE");
     if (!env) env = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
-    char candidate[256];
-    candidate[0] = 0;
-    if (env && *env) {
-        snprintf(candidate, sizeof candidate, "%s", env);
-    } else {
-        static const char *FIXED[] = {
-            "/dev/input/cardputer-zero-internal",
-            "/dev/input/by-path/platform-3f804000.i2c-event",
-            NULL
-        };
-        for (int i = 0; FIXED[i]; i++) {
-            if (access(FIXED[i], R_OK) == 0) {
-                snprintf(candidate, sizeof candidate, "%s", FIXED[i]);
-                break;
-            }
+
+    char cands[8][256];
+    const char *srcs[8];
+    int nc = 0;
+    if (env && *env && nc < 8) {
+        snprintf(cands[nc], sizeof cands[0], "%s", env);
+        srcs[nc] = "env LV_LINUX_KEYBOARD_DEVICE";
+        nc++;
+    }
+    static const char *FIXED[] = {
+        "/dev/input/cardputer-zero-internal",
+        "/dev/input/by-path/platform-3f804000.i2c-event",
+        NULL
+    };
+    for (int i = 0; FIXED[i] && nc < 8; i++) {
+        if (access(FIXED[i], R_OK) == 0) {
+            snprintf(cands[nc], sizeof cands[0], "%s", FIXED[i]);
+            srcs[nc] = "fixed path";
+            nc++;
         }
     }
 
-    if (candidate[0]) {
-        in->fd = open(candidate, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (in->fd >= 0) {
-            if (device_has_keys(candidate) != 1) {
-                /* wskaźnik/env nie wskazuje klawiatury — nie używamy */
-                close(in->fd);
-                in->fd = -1;
-                GZ_WARN("input: %s nie jest klawiaturą (brak bitów keys)", candidate);
-            } else {
-                snprintf(in->devpath, sizeof in->devpath, "%s", candidate);
-                device_name_of(candidate, in->devname, sizeof in->devname);
-                snprintf(in->devices[0][0], sizeof in->devices[0], "%s", in->devpath);
-                snprintf(in->devices[0][1], sizeof in->devices[0], "%s", in->devname);
-                in->ndev = 1;
-                GZ_INFO("input: klawiatura %s (%s)", in->devpath, in->devname);
-            }
+    int chosen = -1;
+    for (int i = 0; i < nc && chosen < 0; i++) {
+        int fd = open(cands[i], O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0) {
+            chosen = fd;
+            snprintf(in->devpath, sizeof in->devpath, "%s", cands[i]);
+            GZ_INFO("input: otwarto przez %s -> %s", srcs[i], cands[i]);
         } else {
-            GZ_WARN("input: nie można otworzyć %s: %s", candidate, strerror(errno));
+            GZ_WARN("input: %s (%s) nie otwiera się: %s",
+                    srcs[i], cands[i], strerror(errno));
         }
     }
-    if (in->fd < 0)
-        GZ_INFO("input: brak evdev — wejście tylko symulowane (--sim) / stdin");
+
+    /* awaryjny skan — tylko gdy kontrakt nie dał urządzenia */
+    if (chosen < 0) {
+        DIR *d = opendir("/dev/input");
+        if (d) {
+            struct dirent *e;
+            while ((e = readdir(d))) {
+                if (!gz_starts_with(e->d_name, "event")) continue;
+                char path[256];
+                snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
+                if (device_has_keys(path) != 1) continue;
+                int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+                if (fd >= 0) {
+                    chosen = fd;
+                    snprintf(in->devpath, sizeof in->devpath, "%s", path);
+                    GZ_WARN("input: awaryjny skan event* -> %s (ścieżki kontraktu niedostępne)", path);
+                    break;
+                }
+            }
+            closedir(d);
+        }
+    }
+
+    in->fd = chosen;
+    if (in->fd >= 0) {
+        char name[128] = "?";
+        ioctl(in->fd, EVIOCGNAME(sizeof name - 1), name);
+        snprintf(in->devname, sizeof in->devname, "%s", name);
+        snprintf(in->devices[0][0], sizeof in->devices[0], "%s", in->devpath);
+        snprintf(in->devices[0][1], sizeof in->devices[0], "%s", in->devname);
+        in->ndev = 1;
+        unsigned long ev = 0;
+        unsigned long keybit[(KEY_MAX + 7) / 8 / sizeof(long) + 1] = {0};
+        ioctl(in->fd, EVIOCGBIT(0, sizeof ev), &ev);
+        ioctl(in->fd, EVIOCGBIT(EV_KEY, sizeof keybit), keybit);
+        int has_a = (keybit[KEY_A / 8 / sizeof(long)] &
+                     (1UL << (KEY_A % (8 * sizeof(long))))) != 0;
+        GZ_INFO("input: klawiatura %s (%s), typy=0x%lx, KEY_A=%s",
+                in->devpath, in->devname, ev, has_a ? "tak" : "NIE");
+        if (!has_a)
+            GZ_WARN("input: urządzenie nie zgłasza KEY_A — sprawdź mapowanie na ekranie Kontrolery");
+    } else {
+        GZ_INFO("input: brak klawiatury (env=%s; brak też stałych ścieżek i urządzeń ze skanu) — wejście tylko --sim/stdin",
+                env && *env ? env : "nieustawione");
+    }
     return 0;
 }
 
@@ -206,6 +240,9 @@ int gz_input_read(gz_input *in, gz_input_event *out, int max) {
         if (e->value == 0) continue;              /* release: ignorujemy */
         int repeat = (e->value == 2);
         int key = e->code;
+        in->last_key = key;
+        in->last_key_t = (long)time(NULL);
+        GZ_DEBUG("input: evdev key code=%d val=%d", key, e->value);
 
         if (key == KEY_LEFTSHIFT || key == KEY_RIGHTSHIFT) { in->shift = !repeat; continue; }
 
