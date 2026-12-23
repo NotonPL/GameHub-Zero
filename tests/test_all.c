@@ -22,6 +22,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <utime.h>
+#include <linux/input.h>
 #include <time.h>
 
 static int g_fail = 0, g_ok = 0;
@@ -841,11 +842,11 @@ static void test_input_fn_arrows(void) {
     gz_input in;
     memset(&in, 0, sizeof in);
     CHECK(gz_input_init(&in) == 0, "input init");
-    CHECK(in.map[gz_input_keycode_from_name("KEY_F")] == GZ_ACT_UP, "F bez Fn = Up");
-    CHECK(in.map[gz_input_keycode_from_name("KEY_X")] == GZ_ACT_DOWN, "X bez Fn = Down");
-    CHECK(in.map[gz_input_keycode_from_name("KEY_Z")] == GZ_ACT_LEFT, "Z bez Fn = Left");
-    CHECK(in.map[gz_input_keycode_from_name("KEY_C")] == GZ_ACT_RIGHT, "C bez Fn = Right");
-    CHECK(in.map[gz_input_keycode_from_name("KEY_UP")] == GZ_ACT_UP, "KEY_UP dalej Up");
+    CHECK(in.map[KEY_F] == GZ_ACT_UP, "F bez Fn = Up");
+    CHECK(in.map[KEY_X] == GZ_ACT_DOWN, "X bez Fn = Down");
+    CHECK(in.map[KEY_Z] == GZ_ACT_LEFT, "Z bez Fn = Left");
+    CHECK(in.map[KEY_C] == GZ_ACT_RIGHT, "C bez Fn = Right");
+    CHECK(in.map[KEY_UP] == GZ_ACT_UP, "KEY_UP dalej Up");
     gz_input_close(&in);
 }
 
