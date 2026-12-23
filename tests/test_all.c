@@ -28,7 +28,13 @@ static int g_fail = 0, g_ok = 0;
 
 #define CHECK(cond, msg) do { \
     if (cond) { g_ok++; } \
-    else { g_fail++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, msg); } \
+    else { \
+        g_fail++; \
+        printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, msg); \
+        if (getenv("GITHUB_ACTIONS")) \
+            printf("::error file=%s,line=%d::CHECK failed: %s\n", \
+                   __FILE__, __LINE__, msg); \
+    } \
 } while (0)
 
 /* ---------- JSON ---------- */
