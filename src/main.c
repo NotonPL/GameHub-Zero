@@ -152,8 +152,11 @@ static int run_live(gz_app *a) {
         }
 
         long t = now_ms();
-        /* debounce: skan 800 ms po ostatnim zdarzeniu (koniec kopiowania ROM) */
-        if (watch_dirty && t - watch_ev_ms >= 800) {
+        /* debounce: skan800 ms po ostatnim zdarzeniu (koniec kopiowania
+         * ROM). Podczas sesji gry NIE skanujemy: readdir+sqlite to skok
+         * CPU, który potrafi rozjechać audio (trzaski). watch_dirty
+         * zostaje — skan przejdzie zaraz po zakończeniu gry. */
+        if (watch_dirty && t - watch_ev_ms >= 800 && !a->session.active) {
             watch_dirty = 0;
             gz_app_rescan(a);
             if (gz_watch_refresh(&watch) != 0) watch_ok = 0;

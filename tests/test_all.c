@@ -512,6 +512,14 @@ static void test_backend(void) {
     char ap[400];
     snprintf(ap, sizeof ap, "%s/Games/Config/retroarch/append.cfg", home);
     CHECK(gz_file_exists(ap), "retroarch append.cfg generated");
+    /* audio: poprawny klucz RetroArch (audio_latency w ms) + sync */
+    char *actxt = NULL;
+    CHECK(gz_read_file(ap, &actxt, NULL) == 0 && actxt != NULL, "append.cfg odczyt");
+    if (actxt) {
+        CHECK(strstr(actxt, "audio_latency = 128") != NULL, "audio_latency=128ms (1024/8)");
+        CHECK(strstr(actxt, "audio_sync") != NULL, "audio_sync wymuszony");
+        free(actxt);
+    }
     gz_strlist_free(&argv);
 
     /* własny backend z JSON */
@@ -821,6 +829,20 @@ static void test_ui_nav(void) {
     unsetenv("GAMEHUB_HOME");
 }
 
+static void test_input_fn_arrows(void) {
+    /* Contract Gh0stOS: Fn+F/X/Z/C driver daje KEY_UP/DOWN/LEFT/RIGHT;
+     * bez Fn przychodzą litery F/X/Z/C — mają nawigować tak samo. */
+    gz_input in;
+    memset(&in, 0, sizeof in);
+    CHECK(gz_input_init(&in) == 0, "input init");
+    CHECK(in.map[gz_input_keycode_from_name("KEY_F")] == GZ_ACT_UP, "F bez Fn = Up");
+    CHECK(in.map[gz_input_keycode_from_name("KEY_X")] == GZ_ACT_DOWN, "X bez Fn = Down");
+    CHECK(in.map[gz_input_keycode_from_name("KEY_Z")] == GZ_ACT_LEFT, "Z bez Fn = Left");
+    CHECK(in.map[gz_input_keycode_from_name("KEY_C")] == GZ_ACT_RIGHT, "C bez Fn = Right");
+    CHECK(in.map[gz_input_keycode_from_name("KEY_UP")] == GZ_ACT_UP, "KEY_UP dalej Up");
+    gz_input_close(&in);
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -838,6 +860,7 @@ int main(void) {
     test_log_prune();
     test_core_find();
     test_ui_nav();
+    test_input_fn_arrows();
     test_check();
     test_watch();
     test_runner();

@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# c96860f737c9db537c4bfca110ef88a4a2c39a563f8217117adab4a537ae545f
+# f12f778210b8aac576b98209f8ebb085b04fd5f8b837eb789a89df3978d930ac
 ```
 
 ## Instalacja na Cardputer Zero
@@ -39,6 +39,20 @@ sudo apt install retroarch dosbox scummvm
 
 Następnie wrzuć gry do `~/Games/` (struktura katalogów w README) i uruchom
 launcher — sam zeskanuje bibliotekę.
+
+## Poprawki: dźwięk i strzałki bez Fn
+
+- **dźwięk przestaje trzaskać**: `append.cfg` pisał `audio_buffer_size`,
+  którego RetroArch **ignoruje** — zostawało domyślne64 ms i na tym
+  sprzęcie był underrun. Teraz piszemy poprawne `audio_latency`
+  (1024→128 ms,2048→256 ms; widać w Ustawieniach jako „~128 ms") +
+  wymuszone `audio_sync=true`;
+- **skan biblioteki nie rusza już podczas gry** (readdir+sqlite = skok
+  CPU w trakcie sesji, też potrafił rozjechać audio);
+- **strzałki bez Fn**: wg kontraktu Gh0stOS driver daje strzałki dopiero
+  przy **Fn+F/X/Z/C** — teraz same F/X/Z/C też nawigują (UI nie ma pól
+  tekstowych, gry czytają evdev wprost — nic się nie psuje). Zapisany
+  `keymap.json` nie wymarze nowych ustawień (nieznane akcje pomijane).
 
 ## Szybsze wejście, czystsze menu, rdzenie RetroArch
 
@@ -130,7 +144,7 @@ z repozytorium Gh0stOS: **źródło i `.deb` — 0 błędów**. W tym wydaniu:
 ## Budowanie od zera
 
 ```sh
-make test          # testy (183 assertionów)
+make test          # testy (192 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

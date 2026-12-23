@@ -100,6 +100,16 @@ static void set_default_map(gz_input *in) {
     in->map[KEY_F12] = GZ_ACT_F12;
     /* Q jako skrót wyjścia z ekranu głównego */
     in->map[KEY_Q] = GZ_ACT_QUIT;
+    /* Strzałki na karcie leżą na warstwie Fn: wg kontraktu Gh0stOS
+     * driver tłumaczy Fn+F/X/Z/C na KEY_UP/DOWN/LEFT/RIGHT. Bez Fn te
+     * same klawisze wysyłają litery F/X/Z/C — mapujemy je identycznie,
+     * żeby nawigacja działała bez trzymania Fn. UI nie ma pól tekstowych,
+     * a gry czytają klawiaturę wprost z evdev (osobno), więc liter
+     * w grach to nie rusza. */
+    in->map[KEY_F] = GZ_ACT_UP;
+    in->map[KEY_X] = GZ_ACT_DOWN;
+    in->map[KEY_Z] = GZ_ACT_LEFT;
+    in->map[KEY_C] = GZ_ACT_RIGHT;
 }
 
 /* ---------------- evdev ---------------- */
@@ -326,13 +336,16 @@ int gz_input_load_keymap(gz_input *in, const char *path) {
         const char *k = gz_json_key_at(j, (size_t)i);
         const char *v = gz_json_str(gz_json_at(j, (size_t)i), NULL);
         if (!k || !v) continue;
-        /* wariant: {"up": "KEY_UP"} */
+        /* wariant: {"up": "KEY_UP"}; nieznana akcja = pomiń (żeby
+         * stary keymap.json nie wymazywał nowych domyślnych) */
         if (gz_starts_with(v, "KEY_")) {
             int key = gz_input_keycode_from_name(v);
-            if (key > 0) in->map[key] = gz_action_from_name(k);
+            int act = gz_action_from_name(k);
+            if (key > 0 && act != GZ_ACT_NONE) in->map[key] = act;
         } else if (gz_starts_with(k, "KEY_")) {
             int key = gz_input_keycode_from_name(k);
-            if (key > 0) in->map[key] = gz_action_from_name(v);
+            int act = gz_action_from_name(v);
+            if (key > 0 && act != GZ_ACT_NONE) in->map[key] = act;
         }
     }
     gz_json_free(j);

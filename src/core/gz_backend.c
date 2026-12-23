@@ -344,8 +344,18 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     if (fps > 0) gz_buf_printf(&b, "video_max_fps = %d\n", fps);
     if (gz_config_int(cfg, "performance.vsync", 0))
         gz_buf_puts(&b, "video_vsync = \"true\"\n");
-    gz_buf_printf(&b, "audio_buffer_size = %d\n",
-                  gz_config_int(cfg, "performance.audio_buffer", 1024));
+    /* Audio: RetroArch buforuje w ms (audio_latency, domyślnie64 — na
+     * tym sprzęcie trzaski). Nasz performance.audio_buffer (512/1024/2048
+     * „próbek") mapujemy na64/128/256 ms i wymuszamy audio_sync, żeby
+     * pętla audio-wideo się nie rozjeżdżała (trzaski = underrun bufora,
+     * docs.libretro). audio_buffer_size zostaje dla zgodności. */
+    int abuf = gz_config_int(cfg, "performance.audio_buffer", 1024);
+    int alat = abuf / 8;
+    if (alat < 64) alat = 64;
+    if (alat > 512) alat = 512;
+    gz_buf_printf(&b, "audio_latency = %d\n", alat);
+    gz_buf_puts(&b, "audio_sync = \"true\"\n");
+    gz_buf_printf(&b, "audio_buffer_size = %d\n", abuf);
     gz_buf_puts(&b, "quit_press_twice = \"true\"\n");
     char *text = gz_buf_detach(&b);
     gz_write_file(out, text, strlen(text));

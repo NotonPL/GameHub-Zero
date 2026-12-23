@@ -3,7 +3,7 @@
 [![CI](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg)](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/NotonPL/GameHub-Zero/releases)
-[![Testy: 183 OK](https://img.shields.io/badge/testy-183%20OK-brightgreen.svg)](tests/test_all.c)
+[![Testy: 192 OK](https://img.shields.io/badge/testy-192%20OK-brightgreen.svg)](tests/test_all.c)
 
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero / Gh0st OS.**
 
@@ -139,7 +139,7 @@ platforma → rdzeń, warianty i rozwiązywanie problemów:
 
 | Klawisz | Akcja |
 |---|---|
-| ↑ ↓ ← → | nawigacja / zmiana wartości |
+| ↑ ↓ ← → | nawigacja / zmiana wartości (też bez Fn: **F/X/Z/C**) |
 | Enter | wybierz / uruchom |
 | Esc | powrót; na Home — wyjście; w grze — zakończ (2×) |
 | F1 / F2 / F3 | Wszystkie gry / Ulubione / Emulatory |

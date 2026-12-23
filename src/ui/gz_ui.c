@@ -630,8 +630,10 @@ static void draw_settings(gz_app *a) {
     snprintf(rows[2], sizeof rows[2], "VSync: %s",
              gz_config_int(&a->cfg, "performance.vsync", 0) ? T("yes", "tak")
                                                             : T("no", "nie"));
-    snprintf(rows[3], sizeof rows[3], T("Audio buffer: %d", "Bufor audio: %d"),
-             gz_config_int(&a->cfg, "performance.audio_buffer", 1024));
+    snprintf(rows[3], sizeof rows[3],
+             T("Audio buffer: %d (~%d ms)", "Bufor audio: %d (~%d ms)"),
+             gz_config_int(&a->cfg, "performance.audio_buffer", 1024),
+             gz_config_int(&a->cfg, "performance.audio_buffer", 1024) / 8);
     snprintf(rows[4], sizeof rows[4], T("Stats on panel: %s",
                                         "Statystyki na panelu: %s"),
              gz_config_int(&a->cfg, "performance.show_stats", 1) ? T("yes", "tak")
