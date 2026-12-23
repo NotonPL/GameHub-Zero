@@ -569,7 +569,7 @@ static const char *const LOSS_POLICIES[] = { "ask", "keep", "relaunch", NULL };
 static const char *const DISPLAY_MODES[] = { "auto", "panel", "hdmi", NULL };
 static const char *const SCALES[] = { "integer", "fit", NULL };
 static const char *const ASPECTS[] = { "correct", "stretch", NULL };
-#define DISP_ROWS 6
+#define DISP_ROWS 7
 
 static void draw_display(gz_app *a) {
     gz_canvas *c = a->canvas;
@@ -607,6 +607,11 @@ static void draw_display(gz_app *a) {
     snprintf(rows[5], sizeof rows[5], T("Output: %s %dx%d", "Wyjście: %s %dx%d"),
              a->disp.on_external ? "HDMI" : "Panel",
              gz_display_w(&a->disp), gz_display_h(&a->disp));
+    {
+        int tv = gz_config_int(&a->cfg, "display.tv_game", 1);
+        snprintf(rows[6], sizeof rows[6], T("Game on TV: %s", "Gra na TV: %s"),
+                 tv == 0 ? T("off", "wyłącz") : (tv == 1 ? "Monitor 1" : "Monitor 2"));
+    }
 
     for (int i = 0; i < DISP_ROWS; i++) {
         int ry = y + i * rh;
@@ -832,6 +837,21 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
 
     gz_strlist argv;
     gz_strlist_init(&argv);
+
+    /* HDMI aktywne i „Gra na TV” włączone → RetroArch startuje na TV
+     * (driver DRM + index monitora przez GZ_GAME_TV). Bez HDMI albo
+     * ustawienie =off → czyste środowisko, zachowanie domyślne. */
+    {
+        int tv = gz_config_int(&a->cfg, "display.tv_game", 1);
+        if (a->disp.on_external && (tv == 1 || tv == 2)) {
+            char tvid[4];
+            snprintf(tvid, sizeof tvid, "%d", tv);
+            setenv("GZ_GAME_TV", tvid, 1);
+        } else {
+            unsetenv("GZ_GAME_TV");
+        }
+    }
+
     if (gz_backend_build_argv(b, g->path, g->platform, g->name, &a->cfg, &argv) != 0 ||
         argv.len == 0) {
         gz_strlist_free(&argv);
@@ -1145,6 +1165,18 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                     case 2: tab = LOSS_POLICIES; key = "display.hdmi_loss_policy"; break;
                     case 3: tab = SCALES; key = "display.scale"; break;
                     case 4: tab = ASPECTS; key = "display.aspect"; break;
+                    case 6: {
+                        /* Gra na TV: off → Monitor 1 → Monitor 2 → off
+                         * (sterownik DRM RA na connectorze TV przy HDMI) */
+                        int tv = gz_config_int(&a->cfg, "display.tv_game", 1);
+                        tv = dir < 0 ? (tv + 2) % 3 : (tv + 1) % 3;
+                        gz_config_set_int(&a->cfg, "display.tv_game", tv);
+                        gz_config_save(&a->cfg);
+                        gz_app_set_status(a, "%s = %s", "display.tv_game",
+                                          tv == 0 ? "off" : (tv == 1 ? "1" : "2"));
+                        a->need_redraw = 1;
+                        break;
+                    }
                     default: break;
                 }
                 if (tab && key) {

@@ -346,6 +346,18 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     if (fps > 0) gz_buf_printf(&b, "video_max_fps = %d\n", fps);
     if (gz_config_int(cfg, "performance.vsync", 0))
         gz_buf_puts(&b, "video_vsync = \"true\"\n");
+    /* HDMI → gra na TV: RetroArch sterownikiem DRM na connectorze TV
+     * (video_monitor_index = display.tv_game: 1/2; zmieniane przez
+     * GZ_GAME_TV przy starcie gry, gdy rysujemy na wyjściu zewnętrznym).
+     * Gdy „Gra na TV” = off albo brak HDMI → czyste środowisko i RA
+     * startuje jak dotychczas. Nieznany sterownik = fallback RA do
+     * domyślnego (bez awarii startu gry). */
+    const char *tv = getenv("GZ_GAME_TV");
+    if (tv && (*tv == '1' || *tv == '2')) {
+        gz_buf_puts(&b, "# game output on TV (HDMI)\n");
+        gz_buf_puts(&b, "video_driver = \"drm\"\n");
+        gz_buf_printf(&b, "video_monitor_index = %s\n", tv);
+    }
     /* Audio: RetroArch buforuje w ms (audio_latency, domyślnie64 — na
      * tym sprzęcie trzaski). performance.audio_buffer (512/1024/2048)
      * mapujemy na128/256/512 ms (bufor/4 — przy128 ms dźwięk dalej

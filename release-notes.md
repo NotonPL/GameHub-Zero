@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# 8b5e44bcc07614b02479505602b470fe9c186850c210922a8f2c322352bf79e5
+# a483ed0d65d9b09965d2421475b1fd713473beb7255298dfbb06c88bd9d2d48a
 ```
 
 ## Instalacja na Cardputer Zero
@@ -59,6 +59,22 @@ launcher — sam zeskanuje bibliotekę.
   kontrakt) i podmieniany, gdy jest większy od panelu; **pełny ekran
   z ramką** — UI skalowane nearest + ramka (640×360 przy ≥960 px).
 - **Q=Exit usunięte** — bind i pasek statusu (wyjście: Esc na Home).
+
+## HDMI: gra na TV, czarne wyjście, stabilny obraz
+
+- **gra na TV**: gdy rysujemy na HDMI, RetroArch startuje sterownikiem
+  **DRM** na connectorze TV (`video_monitor_index`). W Ustawieniach →
+  Wyświetlacz nowy wiersz **Gra na TV**: `Monitor 1` (domyślnie) /
+  `Monitor 2` / `wyłącz` — jeśli po starcie gra zostanie na panelu,
+  wystarczy przełączyć index (bez reinstalacji). Gdy HDMI nie ma albo
+  ustawienie = `wyłącz` → czyste środowisko i zachowanie jak dotychczas;
+  nieznany sterownik = bezpieczny fallback RetroArch (bez awarii gry).
+- **TV czarna po wyjściu**: przy zamykaniu launchera framebuffer TV jest
+  zalewany czernią — po Esc ekran gaśnie zamiast pokazywać ostatni kadr
+  („launcher tylko gdy jest włączony”).
+- **koniec migotania**: na czas działania konsola przechodzi w
+  `KD_GRAPHICS` (fbcon nie rysuje kursora/odświeża ekranu), a hot-plug
+  HDMI ma debounce 1.5 s — skaczące złącze/EDID nie przełąca fb w kółko.
 
 ## Poprawki: dźwięk i strzałki bez Fn
 

@@ -34,6 +34,9 @@ typedef struct {
 
 /* Inicjalizacja: sysfs_root=NULL → env GZ_SYSFS_ROOT lub /sys. */
 int  gz_display_init(gz_display *d, const char *sysfs_root);
+/* Zalej framebuffer czernią (bez symulacji) — przed zamknięciem, żeby TV
+ * nie pokazywała ostatniego kadru launchera po wyjściu. */
+void gz_display_blank(gz_display *d);
 /* Skan connectorów; zwraca 1 gdy stan się zmienił. */
 int  gz_display_scan(gz_display *d);
 /* Otwiera netlink uevent (niekrytyczne — awaria = okresowy skan). */

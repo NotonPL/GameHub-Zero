@@ -25,7 +25,7 @@ przebudowy launchera.
 | | |
 |---|---|
 | Panel | 320×170 (ST7789, framebuffer `/dev/fb_lcd`) |
-| HDMI | hot-plug DRM/uevent + przełączanie fb, tryby z sysfs, pełny ekran z ramką |
+| HDMI | hot-plug DRM/uevent + przełączanie fb, tryby z sysfs, pełny ekran z ramką; gra na TV (DRM, „Gra na TV”: Monitor 1/2/wyłącz); czarne wyjście po Esc |
 | Wejście | evdev (TCA8418), `keymap.json` + **keybindy per gra** (`keybinds.json`) |
 | Dane | SQLite (wbudowany amalgamation), config JSON |
 | Build | C99, zero twardych zależności; statyczne zasoby w repo |

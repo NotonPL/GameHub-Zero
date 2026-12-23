@@ -110,6 +110,11 @@ static int run_live(gz_app *a) {
     int watch_dirty = 0;
     long watch_ev_ms = 0;
 
+    /* debounce HDMI: skaczące złącze/EDID wywołuje serię ueventów — fb
+     * przełączamy co najwyżej raz na 1.5 s, żeby ekran nie migał */
+    int hdmi_dirty = 0;
+    long last_reopen = -100000;
+
     gz_app_draw(a);
     long last_tick = now_ms();
 
@@ -142,10 +147,8 @@ static int run_live(gz_app *a) {
         if (pr > 0 && idx_uev >= 0 && (fds[idx_uev].revents & POLLIN)) {
             if (gz_display_wait(&a->disp, 0)) {
                 /* podłączenie/wypięcie HDMI → przełącz framebuffer
-                 * (auto/hdmi) i przerysuj UI na nowym wyjściu */
-                gz_display_reopen_fb(&a->disp);
-                gz_app_set_status(a, "%s", gz_display_state_name(&a->disp));
-                a->need_redraw = 1;
+                 * (auto/hdmi); faktyczne przełożenie w debouncie niżej */
+                hdmi_dirty = 1;
             }
         }
         if (pr > 0 && idx_watch >= 0 && (fds[idx_watch].revents & POLLIN)) {
@@ -156,6 +159,13 @@ static int run_live(gz_app *a) {
         }
 
         long t = now_ms();
+        if (hdmi_dirty && t - last_reopen >= 1500) {
+            hdmi_dirty = 0;
+            last_reopen = t;
+            gz_display_reopen_fb(&a->disp);
+            gz_app_set_status(a, "%s", gz_display_state_name(&a->disp));
+            a->need_redraw = 1;
+        }
         /* debounce: skan800 ms po ostatnim zdarzeniu (koniec kopiowania
          * ROM). Podczas sesji gry NIE skanujemy: readdir+sqlite to skok
          * CPU, który potrafi rozjechać audio (trzaski). watch_dirty

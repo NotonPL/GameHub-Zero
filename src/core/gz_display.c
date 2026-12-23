@@ -15,6 +15,7 @@
 #include <sys/socket.h>
 #include <linux/netlink.h>
 #include <linux/fb.h>
+#include <linux/kd.h>          /* KDSETMODE: wyłącz konsolę fbcon na czas gry */
 
 static int is_external_name(const char *name) {
     /* karty: card0-HDMI-A-1, card0-DP-1, card0-VGA-1… */
@@ -137,6 +138,15 @@ static void fb_detach(gz_display *d) {
     d->on_external = 0;
 }
 
+/* Tryb konsoli (KD_GRAPHICS = fbcon nie rysuje kursora/odświeża ekran —
+ * źródło „migającego” ekranu przy HDMI). Próba na fb, fallback na tty0;
+ * błędy ignorowane (brak uprawnień / brak VT nie może blokować startu). */
+static void fb_set_kd(gz_display *d, int mode) {
+    if (d->fb_fd >= 0 && ioctl(d->fb_fd, KDSETMODE, mode) == 0) return;
+    int t = open("/dev/tty0", O_RDWR);
+    if (t >= 0) { ioctl(t, KDSETMODE, mode); close(t); }
+}
+
 static int fb_attach(gz_display *d, const char *path, int external) {
     int fd = open(path, O_RDWR);
     if (fd < 0) return -1;
@@ -156,6 +166,7 @@ static int fb_attach(gz_display *d, const char *path, int external) {
     d->fb_len = f.smem_len;
     d->on_external = external;
     snprintf(d->fb_path, sizeof d->fb_path, "%s", path);
+    fb_set_kd(d, KD_GRAPHICS);   /* konsola nie odświeża się pod UI */
     GZ_INFO("display: framebuffer %s %dx%d %dbpp%s", path, d->fb_w, d->fb_h,
             d->fb_bpp, external ? " (HDMI)" : "");
     return 0;
@@ -371,7 +382,18 @@ void gz_display_present(gz_display *d, const uint16_t *src, int sw, int sh) {
     gz_display_flip(d);                  /*32bpp: konwersja pośrednia → fb */
 }
 
+/* Czerń na wyjściu PRZED zamknięciem: po wyjściu z launchera TV nie może
+ * pokazywać „starego” kadru (wymaganie: launcher tylko gdy jest włączony).
+ * Zero w pamieci fb = czerń w RGB565 i RGB888; skanowanie fb czyta
+ * pamięć ciągle, więc wystarczy memset (sim pomijamy — i tak jest zwalniany). */
+void gz_display_blank(gz_display *d) {
+    if (!d || d->is_sim || !d->fb_mem || d->fb_len == 0) return;
+    memset(d->fb_mem, 0, d->fb_len);
+}
+
 void gz_display_close(gz_display *d) {
+    gz_display_blank(d);                 /* czarne wyjście zamiast starego UI */
+    fb_set_kd(d, KD_TEXT);               /* oddaj konsolę fbconowi */
     if (d->uevent_fd >= 0) { close(d->uevent_fd); d->uevent_fd = -1; }
     if (d->fb_mem && d->fb_mem != (unsigned char *)d->sim_fb) {
         munmap(d->fb_mem, d->fb_len);

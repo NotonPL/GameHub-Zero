@@ -582,6 +582,35 @@ static void test_backend(void) {
     }
     gz_strlist_free(&argv);
 
+    /* HDMI → gra na TV: GZ_GAME_TV=2 wymusza driver DRM + index monitora */
+    setenv("GZ_GAME_TV", "2", 1);
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(br, nespath, "nes", "A", &cfg, &argv) == 0,
+          "retroarch argv (GZ_GAME_TV)");
+    gz_strlist_free(&argv);
+    char *tvt = NULL;
+    CHECK(gz_read_file(ap, &tvt, NULL) == 0 && tvt != NULL, "append.cfg (TV)");
+    if (tvt) {
+        CHECK(strstr(tvt, "video_driver = \"drm\"") != NULL,
+              "video_driver=drm gdy GZ_GAME_TV");
+        CHECK(strstr(tvt, "video_monitor_index = 2") != NULL,
+              "video_monitor_index z GZ_GAME_TV");
+        free(tvt);
+        tvt = NULL;
+    }
+    unsetenv("GZ_GAME_TV");
+    /* brak env (bez HDMI / „Gra na TV”=off) → czysty cfg bez DRM */
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(br, nespath, "nes", "A", &cfg, &argv) == 0,
+          "retroarch argv (bez TV)");
+    gz_strlist_free(&argv);
+    CHECK(gz_read_file(ap, &tvt, NULL) == 0 && tvt != NULL, "append.cfg (bez TV)");
+    if (tvt) {
+        CHECK(strstr(tvt, "video_driver = \"drm\"") == NULL,
+              "brak DRM gdy brak GZ_GAME_TV");
+        free(tvt);
+    }
+
     /* keybindy: odczyt, wyczyszczenie do domyślnego */
     char kbkey[32];
     CHECK(gz_keybinds_get(nespath, "a", kbkey, sizeof kbkey) == 0 &&
