@@ -53,6 +53,15 @@ const char *gz_recommended_bios(const char *platform);
 
 /* Katalog rdzeni libretro (szukany w znanych miejscach). */
 const char *gz_core_dir(void);
+/* Szuka <core>.so we wszystkich katalogach (env, config, system,
+ * gamehub-zero-cores). Zwraca1 i wpisuje pełną ścieżkę do out. */
+int gz_core_find(const char *core, char *out, size_t outsz);
+/* Szuka <core>.so we wszystkich katalogach (env, config, system,
+ * gamehub-zero-cores). Zwraca1 i wpisuje pełną ścieżkę do out. */
+int gz_core_find(const char *core, char *out, size_t outsz);
+/* Szuka <core>.so we wszystkich katalogach (env, config, system,
+ * gamehub-zero-cores). Zwraca1 i wpisuje pełną ścieżkę do out. */
+int gz_core_find(const char *core, char *out, size_t outsz);
 
 /* Diagnostyka do --check: status backendów, rdzeni i BIOS. Wypisuje tekst
  * do `out`, zwraca liczbę platform bez gotowego emulatora (0 = komplet). */

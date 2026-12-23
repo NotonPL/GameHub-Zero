@@ -214,7 +214,7 @@ emulator (X11/SDL/KMS — jego backend). Szczegóły i alternatywy: `docs/audit.
 - **Mapowanie:** `~/Games/Config/keymap.json` — `{"key_down": "KEY_DOWN", …}`;
   per-platforma/per-gra profile w `Config/profiles/` (ETAP 5).
 - **Skróty domyślne:** ↑↓ nawigacja, Enter uruchom, Esc powrót/wyjście z gry,
-  F1 pomoc, F2 ulubione, F5 szybki zapis, F9 szybki odczyt, F10 system info.
+  F1 pomoc, F2 ulubione, F5 szybki zapis, F9 szybki odczyt, F10 ustawienia (System Info na końcu listy Ustawień).
 - **Pady USB/BT:** etap 5 — odczyt `EV_KEY` gamepadów przez ten sam evdev
   (mapowanie w profilach), bez SDL w jądrze launchera.
 - Grabb klawiatury: **nie** (shell Gh0st trzyma klawiaturę dla aplikacji —
@@ -293,11 +293,11 @@ Dwa layouty (osobne, nie skalowanie jednego):
 liczbą wierszy, renderowane przez ten sam silnik (skalowanie 2×/3× fontu),
 przyszłość: pełne okno X11 przez SDL2 (ETAP 4).
 
-**Ekrany (zgodne z promptem):** Home, All Games, Nintendo, Sega, Sony, DOS,
-Adventure (ScummVM), Linux, Favorites, Recently Played, Emulators, Controllers,
-Display, Settings, System Information — w MVP: Home, biblioteka z filtrami
-platform (te sekcje = filtry), Emulators, Display, Settings, System Info;
-Reszta: ETAP 5/6 na tej samej ramce.
+**Ekrany:** Home (All Games, Nintendo, Sega, Sony, DOS, Linux, Favorites,
+Emulators, Controllers, Display, Settings), biblioteka z filtrami platform
+(sekcje Home = filtry), Emulators, Display, Settings (z punktem System Info
+na końcu listy). Z Home usunięte na prośbę użytkownika: Adventure Games,
+Recently Played, System Info — Reszta: ETAP 5/6 na tej samej ramce.
 
 **Ekran gry (podczas sesji launchera):** nazwa, platforma, emulator, sterowanie
 (F5/F9/Esc), statystyki RAM/CPU, status HDMI.

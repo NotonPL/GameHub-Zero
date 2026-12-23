@@ -3,7 +3,7 @@
 [![CI](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg)](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/NotonPL/GameHub-Zero/releases)
-[![Testy: 168 OK](https://img.shields.io/badge/testy-168%20OK-brightgreen.svg)](tests/test_all.c)
+[![Testy: 183 OK](https://img.shields.io/badge/testy-183%20OK-brightgreen.svg)](tests/test_all.c)
 
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero / Gh0st OS.**
 
@@ -145,7 +145,7 @@ platforma → rdzeń, warianty i rozwiązywanie problemów:
 | F1 / F2 / F3 | Wszystkie gry / Ulubione / Emulatory |
 | F5 | szybkie uruchomienie gry z listy |
 | F4 | zapis `keymap.json` (ekran Kontrolery) |
-| F10 | Informacje systemowe |
+| F10 | Ustawienia (pełne; System Info jest na końcu listy Ustawień) |
 | Q | wyjście (Home) |
 
 ## Architektura i etapy

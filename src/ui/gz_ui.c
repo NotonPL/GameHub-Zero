@@ -113,15 +113,12 @@ static const home_item HOME_ITEMS[] = {
     { "Sega",              "Sega",              0, "group:Sega",     SCR_LIBRARY },
     { "Sony",              "Sony",              0, "group:Sony",     SCR_LIBRARY },
     { "DOS Games",         "Gry DOS",           0, "group:DOS",      SCR_LIBRARY },
-    { "Adventure Games",   "Gry przygodowe",    0, "group:Adventure", SCR_LIBRARY },
     { "Linux Games",       "Gry Linux",         0, "group:Linux",    SCR_LIBRARY },
     { "Favorites",         "Ulubione",          0, "fav",             SCR_LIBRARY },
-    { "Recently Played",   "Ostatnio grane",    0, "recent",          SCR_LIBRARY },
     { "Emulators",         "Emulatory",         1, NULL,              SCR_EMULATORS },
     { "Controllers",       "Kontrolery",        1, NULL,              SCR_INPUTS },
     { "Display",           "Wyświetlacz",       1, NULL,              SCR_DISPLAY },
     { "Settings",          "Ustawienia",        1, NULL,              SCR_SETTINGS },
-    { "System Info",       "Informacje systemowe", 1, NULL,           SCR_SYSTEM },
 };
 #define HOME_COUNT ((int)(sizeof HOME_ITEMS / sizeof HOME_ITEMS[0]))
 
@@ -164,7 +161,7 @@ static void draw_home(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "GameHub Zero", T("Enter=Select  Q=Exit  F10=System", "Enter=Wybierz  Q=Wyjście  F10=System"));
+    draw_statusbar(a, "GameHub Zero", T("Enter=Select  Q=Exit  F10=Settings", "Enter=Wybierz  Q=Wyjście  F10=Ustawienia"));
 
     int top = GZ_FONT_H * sc + 6;
     int bottom = c->h - (GZ_FONT_H * sc + 6) - 4;
@@ -192,7 +189,7 @@ static void draw_home(gz_app *a) {
             char cnt[48];
             gz_i18n_games(cnt, sizeof cnt, (size_t)st.total);
             snprintf(line, sizeof line, "%s  (%s)", lab, cnt);
-        } else if (idx == 7)
+        } else if (idx == 6)
             snprintf(line, sizeof line, "%s  (%d)", lab, st.favorites);
         else
             snprintf(line, sizeof line, "%s", lab);
@@ -611,7 +608,7 @@ static void draw_display(gz_app *a) {
 
 /* ---------------- SETTINGS ---------------- */
 
-#define SET_ROWS 8
+#define SET_ROWS 9
 
 static void draw_settings(gz_app *a) {
     gz_canvas *c = a->canvas;
@@ -644,6 +641,7 @@ static void draw_settings(gz_app *a) {
                  ? "Polski" : "English");
     snprintf(rows[6], sizeof rows[6], T("Scan now (Enter)", "Skanuj teraz (Enter)"));
     snprintf(rows[7], sizeof rows[7], T("Save config (Enter)", "Zapisz config (Enter)"));
+    snprintf(rows[8], sizeof rows[8], T("System Info (Enter)", "Informacje systemowe (Enter)"));
 
     for (int i = 0; i < SET_ROWS; i++) {
         int ry = y + i * rh;
@@ -797,11 +795,12 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
     /* RetroArch bez rdzenia nie odpali gry — sprawdź plik *.so teraz */
     if (b->id && !strcmp(b->id, "retroarch")) {
         const char *core = gz_core_for_platform(&a->cfg, g->platform);
-        const char *cd = gz_core_dir();
-        if (core && cd) {
+        if (core) {
             char cpath[1100];
-            snprintf(cpath, sizeof cpath, "%s/%s.so", cd, core);
-            if (access(cpath, R_OK) != 0) {
+            if (!gz_core_find(core, cpath, sizeof cpath)) {
+                const char *cd = gz_core_dir();
+                if (cd) snprintf(cpath, sizeof cpath, "%s/%s.so", cd, core);
+                else snprintf(cpath, sizeof cpath, "%s.so", core);
                 gz_app_dialog(a, T("Missing core", "Brak rdzenia"),
                               T("File not found: %s", "Nie znaleziono pliku: %s"),
                               cpath);
@@ -885,6 +884,9 @@ static void session_stop(gz_app *a) {
 
 void gz_app_key(gz_app *a, const gz_input_event *ev) {
     if (!ev || !ev->pressed) return;
+    /* Każdy naciśnięty klawisz = natychmiastowy redraw — bez czekania
+     * na tick co1 s (stąd brało się opóźnienie nawigacji). */
+    a->need_redraw = 1;
     gz_action act = ev->act;
 
     /* dialog blokuje resztę */
@@ -928,11 +930,12 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
             else if (act == GZ_ACT_QUIT || act == GZ_ACT_BACK) {
                 a->running = 0;
             } else if (act == GZ_ACT_F10) {
-                a->screen = SCR_SYSTEM;
+                a->screen = SCR_SETTINGS;
+                a->need_redraw = 1;
             } else if (act >= GZ_ACT_F1 && act <= GZ_ACT_F12) {
                 /* skróty: F1=wszystkie, F2=ulubione, F3=emulatory */
                 if (act == GZ_ACT_F1) { home_item h = HOME_ITEMS[0]; open_library(a, &h); }
-                if (act == GZ_ACT_F2) { home_item h = HOME_ITEMS[7]; open_library(a, &h); }
+                if (act == GZ_ACT_F2) { home_item h = HOME_ITEMS[6]; open_library(a, &h); }
                 if (act == GZ_ACT_F3) { a->screen = SCR_EMULATORS; a->need_redraw = 1; }
             }
             break;
@@ -1092,6 +1095,9 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                             gz_app_set_status(a, T("Config save failed",
                                                    "Błąd zapisu config"));
                         break;
+                    case 8:
+                        a->screen = SCR_SYSTEM;
+                        break;
                 }
                 a->need_redraw = 1;
             }
@@ -1099,7 +1105,7 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
 
         case SCR_SYSTEM:
             if (act == GZ_ACT_BACK || act == GZ_ACT_ENTER) {
-                a->screen = SCR_HOME;
+                a->screen = SCR_SETTINGS;
                 a->need_redraw = 1;
             }
             break;

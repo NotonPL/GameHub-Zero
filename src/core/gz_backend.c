@@ -80,33 +80,97 @@ static int n_customs = 0;
 static char g_core_dir[512] = "";
 static int g_core_dir_done = 0;
 
+/* Katalogi rdzeni w kolejności priorytetu: env → config użytkownika →
+ * systemowe (pakiety libretro Debiany) → nasz gamehub-zero-cores. */
+static int core_dir_list(char dirs[][512], int max) {
+    const char *env = getenv("GAMEHUB_CORE_DIR");
+    if (env && *env && max > 0) {
+        snprintf(dirs[0], 512, "%s", env);
+        return 1;
+    }
+    int n = 0;
+    const gz_paths *p = gz_paths_get();
+    if (p && n < max) {
+        snprintf(dirs[n], 512, "%s/retroarch/cores", p->config);
+        n++;
+    }
+    static const char *SYS[] = {
+        "/usr/lib/aarch64-linux-gnu/libretro",
+        "/usr/lib/libretro",
+        "/usr/lib/arm-linux-gnueabihf/libretro",
+        "/usr/local/lib/libretro",
+        "/usr/share/gamehub-zero/cores",
+        NULL
+    };
+    for (int i = 0; SYS[i] && n < max; i++) {
+        snprintf(dirs[n], 512, "%s", SYS[i]);
+        n++;
+    }
+    return n;
+}
+
+/* Czy katalog zawiera choć jeden rdzeń (*.so)? — pusty katalog configa
+ * nie może „wygrać" nad systemowymi pakietami libretro */
+static int dir_has_so(const char *dir) {
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    struct dirent *e;
+    int found = 0;
+    while ((e = readdir(d))) {
+        size_t l = strlen(e->d_name);
+        if (l > 3 && !strcmp(e->d_name + l - 3, ".so")) { found = 1; break; }
+    }
+    closedir(d);
+    return found;
+}
+
 const char *gz_core_dir(void) {
     if (g_core_dir_done) return g_core_dir[0] ? g_core_dir : NULL;
     g_core_dir_done = 1;
     const gz_paths *p = gz_paths_get();
+    /* jawne nadpisanie przez env zawsze wygrywa */
     const char *env = getenv("GAMEHUB_CORE_DIR");
-    if (env && *env) { snprintf(g_core_dir, sizeof g_core_dir, "%s", env); return g_core_dir; }
-    const char *cands[8];
-    int n = 0;
-    static char home_cfg[600];
-    if (p) {
-        snprintf(home_cfg, sizeof home_cfg, "%s/retroarch/cores", p->config);
-        cands[n++] = home_cfg;
+    if (env && *env) {
+        snprintf(g_core_dir, sizeof g_core_dir, "%s", env);
+        return g_core_dir;
     }
-    cands[n++] = "/usr/lib/aarch64-linux-gnu/libretro";
-    cands[n++] = "/usr/lib/libretro";
-    cands[n++] = "/usr/lib/arm-linux-gnueabihf/libretro";
-    cands[n++] = "/usr/local/lib/libretro";
-    cands[n++] = NULL;
-    for (int i = 0; cands[i]; i++) {
-        if (gz_is_dir(cands[i])) {
-            snprintf(g_core_dir, sizeof g_core_dir, "%s", cands[i]);
+    char dirs[10][512];
+    int n = core_dir_list(dirs, 10);
+    /*1) pierwszy katalog z jakimkolwiek rdzeniem */
+    for (int i = 0; i < n; i++) {
+        if (dir_has_so(dirs[i])) {
+            snprintf(g_core_dir, sizeof g_core_dir, "%s", dirs[i]);
             return g_core_dir;
         }
     }
-    /* żaden nie istnieje — zwróć domyślny katalog configa (komunikat przy starcie gry) */
+    /*2) pierwszy istniejący — dla komunikatu „brak rdzenia" */
+    for (int i = 0; i < n; i++) {
+        if (gz_is_dir(dirs[i])) {
+            snprintf(g_core_dir, sizeof g_core_dir, "%s", dirs[i]);
+            return g_core_dir;
+        }
+    }
+    /*3) nic nie istnieje — domyślny katalog configa */
     if (p) snprintf(g_core_dir, sizeof g_core_dir, "%s/retroarch/cores", p->config);
     return g_core_dir[0] ? g_core_dir : NULL;
+}
+
+/* Szuka <core>.so we WSZYSTKICH katalogach naraz — launch i --check.
+ * Rdzeń z apt (system) i z ~/Games/Config są tak samo widoczne;
+ * launcher podaje RetroArch pełną ścieżkę przez -L. */
+int gz_core_find(const char *core, char *out, size_t outsz) {
+    if (!core || !*core || !out || !outsz) return 0;
+    char dirs[10][512];
+    int n = core_dir_list(dirs, 10);
+    for (int i = 0; i < n; i++) {
+        char path[640];
+        snprintf(path, sizeof path, "%s/%s.so", dirs[i], core);
+        if (access(path, R_OK) == 0) {
+            snprintf(out, outsz, "%s", path);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 size_t gz_backend_count(void) {
@@ -407,11 +471,7 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
     const char *core = gz_core_for_platform(cfg, platform);
     char core_path[1024];
     core_path[0] = 0;
-    if (core) {
-        const char *cd = gz_core_dir();
-        if (cd) snprintf(core_path, sizeof core_path, "%s/%s.so", cd, core);
-        else snprintf(core_path, sizeof core_path, "%s.so", core);
-    }
+    if (core) gz_core_find(core, core_path, sizeof core_path);
 
     /* własny backend z JSON */
     if (b->custom && b->argv_tmpl) {
@@ -591,23 +651,17 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
                                *p, *p);
                     continue;
                 }
-                const char *cd = gz_core_dir();
-                if (!cd) {
-                    chk_append(out, outsz, &used,
-                               T("          %-7s MISSING core dir (looking for %s.so)\n", "          %-7s BRAK katalogu rdzeni (szukam %s.so)\n"),
-                               *p, core);
-                    continue;
-                }
                 char cpath[1100];
-                snprintf(cpath, sizeof cpath, "%s/%s.so", cd, core);
-                if (access(cpath, R_OK) == 0) {
+                if (gz_core_find(core, cpath, sizeof cpath)) {
                     ready++;
                     chk_append(out, outsz, &used,
                                T("          %-7s core OK (%s.so)\n", "          %-7s rdzeń OK (%s.so)\n"), *p, core);
                 } else {
+                    const char *cd = gz_core_dir();
+                    if (cd) snprintf(cpath, sizeof cpath, "%s/%s.so", cd, core);
+                    else snprintf(cpath, sizeof cpath, "%s.so", core);
                     chk_append(out, outsz, &used,
-                               T("          %-7s MISSING core %s → docs/emulators.md\n", "          %-7s BRAK rdzenia %s → docs/emulators.md\n"),
-                               *p, cpath);
+                               T("          %-7s MISSING core %s → docs/emulators.md\n", "          %-7s BRAK rdzenia %s → docs/emulators.md\n"), *p, cpath);
                 }
                 const char *bi = gz_recommended_bios(*p);
                 if (bi)

@@ -41,19 +41,34 @@ install_one retroarch     # NES, SNES, GB, GBC, GBA, Sega, PS1 (przez rdzenie)
 install_one dosbox        # gry DOS (obsługiwany też dosbox-staging)
 install_one scummvm       # gry przygodowe
 
-say "== 3/4 Rdzenie libretro (jeśli są w repozytorium) =="
-# Nazwy pakietów różnią się między dystrybucjami — nie zgadujemy:
-# pytmamy apt o wszystko z 'libretro-' (poza samymi plikami .info).
-cores="$(apt-cache search --names-only '^libretro-' 2>/dev/null | awk '{print $1}' | grep -v -- '-core-info' || true)"
-if [ -n "${cores:-}" ]; then
-    for c in $cores; do
-        $APT install -y "$c" >/dev/null 2>&1 && say "OK: rdzeń $c" || true
+say "== 3/4 Rdzenie libretro — najpopularniejsze (dynamiczne szukanie) =="
+# Nie zgadujemy nazw pakietów: szukamy po kluczach i instalujemy to,
+# co apt znajdzie. Klucze = rdzenia domyślne GameHub Zero
+# (docs/emulators.md §2: nestopia, snes9x, gambatte, mgba,
+#  genesis_plus_gx, pcsx_rearmed).
+CORE_KEYS="nestopia snes9x gambatte mgba genesisplusgx genesis_plus_gx pcsx"
+avail="$(apt-cache search --names-only 'libretro-' 2>/dev/null | awk '{print $1}' | grep -v -- '-core-info' || true)"
+installed=0
+if [ -n "${avail:-}" ]; then
+    for k in $CORE_KEYS; do
+        for p in $avail; do
+            case "$p" in
+                *"$k"*)
+                    if $APT install -y "$p" >/dev/null 2>&1; then
+                        say "OK: rdzeń $p"
+                        installed=1
+                    fi
+                    ;;
+            esac
+        done
     done
-    say "Zainstalowane pakiety libretro (jeśli jakieś były w repo)."
-else
-    say "— repo nie ma pakietów libretro-*"
-    say "  pobierz rdzenie wg docs/emulators.md §2 (online updater / ręcznie)"
-    say "  i wrzuć je do: ~/Games/Config/retroarch/cores/"
+fi
+if [ "$installed" = "0" ]; then
+    say "— nie znaleziono pakietów libretro w repo"
+    say "  opcja A: zainstaluj gamehub-zero-cores z release GitHub"
+    say "           (sudo apt install ./gamehub-zero-cores_*_arm64.deb)"
+    say "  opcja B: wg docs/emulators.md §2 i wrzuć do:"
+    say "           ~/Games/Config/retroarch/cores/"
 fi
 
 say "== 4/4 Diagnostyka GameHub Zero =="

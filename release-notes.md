@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# 321799ad1fbaf5d5a865d458bfa9d1374f03f84ce94421e93ebcd7b0fabd357b
+# c96860f737c9db537c4bfca110ef88a4a2c39a563f8217117adab4a537ae545f
 ```
 
 ## Instalacja na Cardputer Zero
@@ -39,6 +39,25 @@ sudo apt install retroarch dosbox scummvm
 
 Następnie wrzuć gry do `~/Games/` (struktura katalogów w README) i uruchom
 launcher — sam zeskanuje bibliotekę.
+
+## Szybsze wejście, czystsze menu, rdzenie RetroArch
+
+- **koniec opóźnienia nawigacji** — każdy naciśnięty klawisz odrysowuje
+  ekran natychmiast (wcześniej menu czekało na tick co1 s);
+- **menu główne bez Adventure Games, Recently Played i System Info**
+  (11 pozycji; skróty F1/F2/F3 po aktualizacji indeksów);
+- **F10 → pełne Ustawienia** (wcześniej tylko System Info); System Info
+  przeniesione jako ostatni punkt listy Ustawień — Esc wraca do Settings;
+- **rdzenie RetroArch**: launcher szuka `<rdzeń>.so` we wszystkich
+  katalogach naraz (config/apt/`gamehub-zero-cores`) — pusty katalog
+  configa nie blokuje już wykrycia systemowych pakietów libretro;
+- **nowy pakiet `gamehub-zero-cores_0.1.0_arm64.deb`** — CI pobiera
+ 6 najpopularniejszych rdzeni (nestopia, snes9x, gambatte, mgba,
+  genesis_plus_gx, pcsx_rearmed) z oficjalnego buildbot.libretro.com,
+  dokleja do release i wrzuca jako asset; lokalnie: `scripts/fetch_cores.sh`
+  + `scripts/make_cores_deb.sh`;
+- `install_emulators.sh` krok3 instaluje najpopularniejsze pakiety
+  libretro **dynamicznie** (szukanie po kluczach — bez zgadywania nazw).
 
 ## Poprawka: klawiatura na urządzeniu
 
@@ -111,7 +130,7 @@ z repozytorium Gh0stOS: **źródło i `.deb` — 0 błędów**. W tym wydaniu:
 ## Budowanie od zera
 
 ```sh
-make test          # testy (168 assertionów)
+make test          # testy (183 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

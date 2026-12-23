@@ -74,30 +74,42 @@ sudo apt update
 sudo apt install retroarch
 ```
 
-### Skąd wziąć rdzenie (3 metody — wybierz jedną)
+### Skąd wziąć rdzenie (4 metody — wybierz jedną)
 
-Rdzeń musi trafić do katalogu szukanego przez launcher (kolejność
-sprawdzania):
+Launcher szuka `<rdzeń>.so` **we wszystkich katalogach naraz** przy
+każdej próbie uruchomienia (i w `--check`); pierwszy trafiony plik
+wygrywa, a RetroArch dostaje pełną ścieżkę przez `-L`:
 
-1. `~/Games/Config/retroarch/cores/` — **katalog użytkownika, pierwszy**
-2. `/usr/lib/aarch64-linux-gnu/libretro/`
+1. `~/Games/Config/retroarch/cores/` — katalog użytkownika
+2. `/usr/lib/aarch64-linux-gnu/libretro/` — pakiety apt `libretro-*`
 3. `/usr/lib/libretro/`, `/usr/local/lib/libretro/`
-4. zmienna środowiskowa `GAMEHUB_CORE_DIR` (nadpisuje wszystko)
+4. `/usr/share/gamehub-zero/cores/` — pakiet **gamehub-zero-cores**
+5. zmienna środowiskowa `GAMEHUB_CORE_DIR` (nadpisuje wszystko)
 
-**Metoda A — z internetu na urządzeniu (RetroArch Online Updater):**
+**Metoda A — pakiet gamehub-zero-cores (najłatwiejsza):** CI pobiera
+6 najpopularniejszych rdzeni z oficjalnego buildbot.libretro.com
+(nestopia, snes9x, gambatte, mgba, genesis_plus_gx, pcsx_rearmed) i
+dokleja `gamehub-zero-cores_0.1.0_arm64.deb` do release:
+
+```bash
+sudo apt install ./gamehub-zero-cores_0.1.0_arm64.deb
+```
+
+**Metoda B — z internetu na urządzeniu (RetroArch Online Updater):**
 uruchom `retroarch` w terminalu → *Online Updater → Update Installed
 Cores* (pobiera do katalogu konfiguracji RetroArch) i skopiuj pliki do
 `~/Games/Config/retroarch/cores/`, albo od razu wstaw je tam z innego
 źródła.
 
-**Metoda B — z pakietów apt (jeśli Gh0st OS/Debian ma je w repo):**
+**Metoda C — z pakietów apt (dynamicznie, bez zgadywania nazw):**
 
 ```bash
-apt-cache search libretro      # pokaże dostępne pakiety rdzeni
-sudo apt install libretro-…    # nazwy różnią się między dystrybucjami
+./scripts/install_emulators.sh   # krok3: szuka po kluczach
+                                # nestopia/snes9x/gambatte/mgba/…
+apt-cache search libretro       # albo ręcznie: co znajdziesz
 ```
 
-**Metoda C — ręcznie:** skopiuj gotowe pliki `*_libretro.so`
+**Metoda D — ręcznie:** skopiuj gotowe pliki `*_libretro.so`
 (skompilowane dla aarch64) do `~/Games/Config/retroarch/cores/`.
 
 ### Domyślne mapowanie platforma → rdzeń

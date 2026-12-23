@@ -11,3 +11,7 @@ vendor/*.tgz
 # logi / lokalne dane
 *.log
 .local/
+# pobrane rdzenie (artefakty fetch_cores.sh)
+cores/
+
+sim-frames/

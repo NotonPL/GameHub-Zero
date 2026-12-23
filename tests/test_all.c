@@ -14,6 +14,7 @@
 #include "../src/core/gz_watch.h"
 #include "../src/core/gz_i18n.h"
 #include "../src/ui/gz_render.h"
+#include "../src/ui/gz_ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -494,6 +495,9 @@ static void test_backend(void) {
     br->available = 1;
     snprintf(br->resolved, sizeof br->resolved, "/usr/bin/retroarch");
     setenv("GAMEHUB_CORE_DIR", "/tmp/cores", 1);
+    /* gz_core_find wymaga pliku rdzenia — fixture jak po instalacji */
+    CHECK(system("mkdir -p /tmp/cores && touch /tmp/cores/nestopia_libretro.so") == 0,
+          "fixture rdzenia");
     char nespath[400];
     snprintf(nespath, sizeof nespath, "%s/Games/Nintendo/NES/A.nes", home);
     gz_strlist_init(&argv);
@@ -737,6 +741,86 @@ static void test_log_prune(void) {
     system(cmd);
 }
 
+static void test_core_find(void) {
+    /* zapisz i odtwórz GAMEHUB_CORE_DIR (inne testy go używają) */
+    char saved[300];
+    saved[0] = 0;
+    const char *prev = getenv("GAMEHUB_CORE_DIR");
+    if (prev) snprintf(saved, sizeof saved, "%s", prev);
+
+    char dir[] = "/tmp/gz-coref-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "tmpdir core_find");
+    char p[600];
+    CHECK(gz_core_find("nestopia_libretro", p, sizeof p) == 0,
+          "core_find: brak przed plikiem");
+
+    char f[640];
+    snprintf(f, sizeof f, "%s/nestopia_libretro.so", dir);
+    FILE *fp = fopen(f, "w");
+    fputs("x", fp);
+    fclose(fp);
+
+    setenv("GAMEHUB_CORE_DIR", dir, 1);
+    CHECK(gz_core_find("nestopia_libretro", p, sizeof p) == 1,
+          "core_find: znaleziono rdzen");
+    CHECK(!strcmp(p, f), "core_find: pelna sciezka");
+
+    if (saved[0]) setenv("GAMEHUB_CORE_DIR", saved, 1);
+    else unsetenv("GAMEHUB_CORE_DIR");
+    char cmd[500];
+    snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+    system(cmd);
+}
+
+static void test_ui_nav(void) {
+    /* Pełna ścieżka nawigacji: Home → Settings → System Info → z powrotem
+     * + F10 → Settings + natychmiastowy redraw po klawiszu. */
+    char home[] = "/tmp/gz-uinav-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "uinav tmpdir");
+    setenv("GAMEHUB_HOME", home, 1);
+
+    gz_app a;
+    memset(&a, 0, sizeof a);
+    if (gz_app_init(&a, 1, NULL, 1) != 0) {
+        CHECK(0, "gz_app_init");
+        unsetenv("GAMEHUB_HOME");
+        return;
+    }
+    CHECK(a.screen == SCR_HOME, "start = home");
+
+    gz_input_event ev;
+    memset(&ev, 0, sizeof ev);
+    ev.pressed = 1;
+
+    /* menu:11 pozycji (0..10) — dziesięć dół = Settings */
+    for (int i = 0; i < 10; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
+    CHECK(a.home_sel == 10, "home_sel = Settings");
+    ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
+    CHECK(a.screen == SCR_SETTINGS, "enter -> Settings");
+
+    /* Settings:9 wierszy (0..8) — osiem dół = System Info */
+    for (int i = 0; i < 8; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
+    CHECK(a.set_sel == 8, "set_sel = System Info");
+    ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
+    CHECK(a.screen == SCR_SYSTEM, "System Info otwarty");
+
+    ev.act = GZ_ACT_BACK; gz_app_key(&a, &ev);
+    CHECK(a.screen == SCR_SETTINGS, "Esc z System -> Settings");
+
+    ev.act = GZ_ACT_BACK; gz_app_key(&a, &ev);
+    CHECK(a.screen == SCR_HOME, "Esc z Settings -> Home");
+
+    ev.act = GZ_ACT_F10; gz_app_key(&a, &ev);
+    CHECK(a.screen == SCR_SETTINGS, "F10 -> Settings");
+    CHECK(a.need_redraw == 1, "natychmiastowy redraw po klawiszu");
+
+    gz_app_free(&a);
+    char cmd[500];
+    snprintf(cmd, sizeof cmd, "rm -rf %s", home);
+    system(cmd);
+    unsetenv("GAMEHUB_HOME");
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -752,6 +836,8 @@ int main(void) {
     test_i18n();
     test_reprobe();
     test_log_prune();
+    test_core_find();
+    test_ui_nav();
     test_check();
     test_watch();
     test_runner();
