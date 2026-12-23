@@ -99,7 +99,6 @@ static void set_default_map(gz_input *in) {
     in->map[KEY_F11] = GZ_ACT_F11;
     in->map[KEY_F12] = GZ_ACT_F12;
     /* Q jako skrót wyjścia z ekranu głównego */
-    in->map[KEY_Q] = GZ_ACT_QUIT;
     /* Strzałki na karcie leżą na warstwie Fn: wg kontraktu Gh0stOS
      * driver tłumaczy Fn+F/X/Z/C na KEY_UP/DOWN/LEFT/RIGHT. Bez Fn te
      * same klawisze wysyłają litery F/X/Z/C — mapujemy je identycznie,
@@ -341,11 +340,13 @@ int gz_input_load_keymap(gz_input *in, const char *path) {
         if (gz_starts_with(v, "KEY_")) {
             int key = gz_input_keycode_from_name(v);
             int act = gz_action_from_name(k);
-            if (key > 0 && act != GZ_ACT_NONE) in->map[key] = act;
+            if (key > 0 && act != GZ_ACT_NONE && act != GZ_ACT_QUIT)
+                in->map[key] = act; /* Q=exit wycofane */
         } else if (gz_starts_with(k, "KEY_")) {
             int key = gz_input_keycode_from_name(k);
             int act = gz_action_from_name(v);
-            if (key > 0 && act != GZ_ACT_NONE) in->map[key] = act;
+            if (key > 0 && act != GZ_ACT_NONE && act != GZ_ACT_QUIT)
+                in->map[key] = act; /* Q=exit wycofane */
         }
     }
     gz_json_free(j);
@@ -388,7 +389,7 @@ int gz_input_save_keymap(const gz_input *in, const char *path) {
     gz_json *j = gz_json_new_obj();
     for (int key = 0; key < 768; key++) {
         gz_action a = (gz_action)in->map[key];
-        if (a == GZ_ACT_NONE) continue;
+        if (a == GZ_ACT_NONE || a == GZ_ACT_QUIT) continue; /* Q=exit wycofane */
         char kn[32];
         if (gz_input_keyname_from_code(key, kn, sizeof kn) == 0)
             gz_json_obj_set(j, gz_action_name(a), gz_json_new_str(kn));

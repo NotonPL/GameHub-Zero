@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# f12f778210b8aac576b98209f8ebb085b04fd5f8b837eb789a89df3978d930ac
+# 002cdef4e8ef256acc17794ce835626c64557b0d087d1f4abc24ba41ce6bb2b7
 ```
 
 ## Instalacja na Cardputer Zero
@@ -40,13 +40,33 @@ sudo apt install retroarch dosbox scummvm
 Następnie wrzuć gry do `~/Games/` (struktura katalogów w README) i uruchom
 launcher — sam zeskanuje bibliotekę.
 
+## Keybindy per gra, ekran i HDMI
+
+- **Keybindy per gra**: Szczegóły gry → „Keybindy (na grę)" — dowolny
+  klawisz → dowolny przycisk RetroPad (A/B/X/Y/L/R/Start/Select/strzałki).
+  Zapis w `Config/keybinds.json`, aplikowane do `append.cfg` jako
+  `input_player1_*`. Del = powrót do domyślnego. Kierunki domyślnie
+  zostają na **strzałkach** (Fn+klawisz wg kontraktu Gh0stOS).
+- **ekran w Ustawieniach**: „Wyświetlacz" przeniesiony z menu głównego;
+  nowe wiersze **Rozdzielczość** (auto + lista trybów z sysfs) i
+  **Wyjście** (Panel/HDMI).
+- **HDMI**: przełączanie framebuffera przy hot-plug (auto/panel/hdmi),
+  **pełny ekran z ramką** — UI skalowane nearest na duże fb + ramka
+  wokół obrazu; logika UI w osobnym buforze (640×360 przy ≥960 px).
+- **Q=Exit usunięte** — bind i pasek statusu (wyjście: Esc na Home).
+
 ## Poprawki: dźwięk i strzałki bez Fn
 
 - **dźwięk przestaje trzaskać**: `append.cfg` pisał `audio_buffer_size`,
   którego RetroArch **ignoruje** — zostawało domyślne64 ms i na tym
   sprzęcie był underrun. Teraz piszemy poprawne `audio_latency`
-  (1024→128 ms,2048→256 ms; widać w Ustawieniach jako „~128 ms") +
-  wymuszone `audio_sync=true`;
+  (1024→256 ms,2048→512 ms; widać w Ustawieniach jako „~256 ms") +
+  `audio_sync=true` + `video_threaded=true` (odciąża wątek AV);
+- **UI nie odświeża się co s podczas gry** (render+flip = skok CPU
+  dokładający się do zacinania dźwięku);
+- **szybszy start gier**: RetroArch bez skanu gamepadów
+  (`input_autodetect_enable=false`), bez zapisu configa i historii
+  przy wyjściu;
 - **skan biblioteki nie rusza już podczas gry** (readdir+sqlite = skok
   CPU w trakcie sesji, też potrafił rozjechać audio);
 - **strzałki bez Fn**: wg kontraktu Gh0stOS driver daje strzałki dopiero
@@ -144,7 +164,7 @@ z repozytorium Gh0stOS: **źródło i `.deb` — 0 błędów**. W tym wydaniu:
 ## Budowanie od zera
 
 ```sh
-make test          # testy (192 assertionów)
+make test          # testy (215 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

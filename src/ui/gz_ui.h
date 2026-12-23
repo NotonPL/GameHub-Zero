@@ -21,7 +21,8 @@ typedef enum {
     SCR_DISPLAY,
     SCR_SETTINGS,
     SCR_SYSTEM,
-    SCR_SESSION
+    SCR_SESSION,
+    SCR_KEYBINDS
 } gz_screen;
 
 typedef struct gz_app {
@@ -56,6 +57,10 @@ typedef struct gz_app {
 
     /* EMULATORS / DISPLAY / SETTINGS */
     int emul_sel, disp_sel, set_sel;
+
+    /* KEYBINDS (per gra) */
+    int kb_sel;
+    int bind_capture;              /* -1 = brak; inaczej indeks przycisku */
 
     /* SESSION */
     gz_session session;

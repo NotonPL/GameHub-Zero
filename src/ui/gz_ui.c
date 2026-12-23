@@ -7,6 +7,9 @@
 #include "../core/gz_perf.h"
 #include "../core/gz_bios.h"
 #include "../core/gz_i18n.h"
+#include "../core/gz_keybinds.h"
+
+#include <linux/input.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -117,7 +120,6 @@ static const home_item HOME_ITEMS[] = {
     { "Favorites",         "Ulubione",          0, "fav",             SCR_LIBRARY },
     { "Emulators",         "Emulatory",         1, NULL,              SCR_EMULATORS },
     { "Controllers",       "Kontrolery",        1, NULL,              SCR_INPUTS },
-    { "Display",           "Wyświetlacz",       1, NULL,              SCR_DISPLAY },
     { "Settings",          "Ustawienia",        1, NULL,              SCR_SETTINGS },
 };
 #define HOME_COUNT ((int)(sizeof HOME_ITEMS / sizeof HOME_ITEMS[0]))
@@ -161,7 +163,7 @@ static void draw_home(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, "GameHub Zero", T("Enter=Select  Q=Exit  F10=Settings", "Enter=Wybierz  Q=Wyjście  F10=Ustawienia"));
+    draw_statusbar(a, "GameHub Zero", T("Enter=Select  F10=Settings", "Enter=Wybierz  F10=Ustawienia"));
 
     int top = GZ_FONT_H * sc + 6;
     int bottom = c->h - (GZ_FONT_H * sc + 6) - 4;
@@ -273,9 +275,10 @@ static const gz_game *detail_game(gz_app *a) {
     return NULL;
 }
 
-#define DETAIL_ROWS 6
+#define DETAIL_ROWS 7
 
 static void detail_action(gz_app *a, int row, int dir); /* fwd */
+static void draw_keybinds(gz_app *a); /* fwd */
 
 static void draw_detail(gz_app *a) {
     gz_canvas *c = a->canvas;
@@ -336,6 +339,9 @@ static void draw_detail(gz_app *a) {
                          (pick ? pick : "auto"));
                 break;
             case 4:
+                snprintf(line, sizeof line, T("Keybinds (per game)", "Keybindy (na grę)"));
+                break;
+            case 5:
                 snprintf(line, sizeof line, T("Backup saves", "Kopia zapisów"));
                 break;
             default:
@@ -411,12 +417,18 @@ static void detail_action(gz_app *a, int row, int dir) {
             gz_strlist_free(&ids);
             break;
         }
-        case 4: {
+        case 4:
+            a->kb_sel = 0;
+            a->bind_capture = -1;
+            a->screen = SCR_KEYBINDS;
+            a->need_redraw = 1;
+            break;
+        case 5: {
             int n = gz_saves_backup(g->platform, g->name);
             gz_app_set_status(a, T("Backup: %d files", "Backup: %d plików"), n);
             break;
         }
-        case 5:
+        case 6:
             a->screen = SCR_LIBRARY;
             a->need_redraw = 1;
             break;
@@ -579,20 +591,22 @@ static void draw_display(gz_app *a) {
     }
     y += rh;
 
+    gz_display_refresh_modes(&a->disp);   /* sysfs: tryby podłączonego wyjścia */
     const char *mode = gz_config_str(&a->cfg, "display.mode", "auto");
+    const char *res = gz_config_str(&a->cfg, "display.resolution", "auto");
     const char *loss = gz_config_str(&a->cfg, "display.hdmi_loss_policy", "ask");
     const char *scale = gz_config_str(&a->cfg, "display.scale", "integer");
     const char *aspect = gz_config_str(&a->cfg, "display.aspect", "correct");
 
     char rows[DISP_ROWS][80];
     snprintf(rows[0], sizeof rows[0], T("Mode: %s", "Tryb: %s"), mode);
-    snprintf(rows[1], sizeof rows[1], T("HDMI policy: %s", "Polityka HDMI: %s"), loss);
-    snprintf(rows[2], sizeof rows[2], T("Scaling: %s", "Skalowanie: %s"), scale);
-    snprintf(rows[3], sizeof rows[3], T("Aspect: %s", "Proporcje: %s"), aspect);
-    snprintf(rows[4], sizeof rows[4], "Panel: %dx%d %dbpp",
-             gz_display_w(&a->disp), gz_display_h(&a->disp), a->disp.fb_bpp);
-    snprintf(rows[5], sizeof rows[4],
-             T("Note: HDMI switching tested in stage 4", "Uwaga: przełączanie HDMI testowane w ETAP 4"));
+    snprintf(rows[1], sizeof rows[1], T("Resolution: %s", "Rozdzielczość: %s"), res);
+    snprintf(rows[2], sizeof rows[2], T("HDMI policy: %s", "Polityka HDMI: %s"), loss);
+    snprintf(rows[3], sizeof rows[3], T("Scaling: %s", "Skalowanie: %s"), scale);
+    snprintf(rows[4], sizeof rows[4], T("Aspect: %s", "Proporcje: %s"), aspect);
+    snprintf(rows[5], sizeof rows[5], T("Output: %s %dx%d", "Wyjście: %s %dx%d"),
+             a->disp.on_external ? "HDMI" : "Panel",
+             gz_display_w(&a->disp), gz_display_h(&a->disp));
 
     for (int i = 0; i < DISP_ROWS; i++) {
         int ry = y + i * rh;
@@ -608,7 +622,7 @@ static void draw_display(gz_app *a) {
 
 /* ---------------- SETTINGS ---------------- */
 
-#define SET_ROWS 9
+#define SET_ROWS 10
 
 static void draw_settings(gz_app *a) {
     gz_canvas *c = a->canvas;
@@ -633,7 +647,7 @@ static void draw_settings(gz_app *a) {
     snprintf(rows[3], sizeof rows[3],
              T("Audio buffer: %d (~%d ms)", "Bufor audio: %d (~%d ms)"),
              gz_config_int(&a->cfg, "performance.audio_buffer", 1024),
-             gz_config_int(&a->cfg, "performance.audio_buffer", 1024) / 8);
+             gz_config_int(&a->cfg, "performance.audio_buffer", 1024) / 4);
     snprintf(rows[4], sizeof rows[4], T("Stats on panel: %s",
                                         "Statystyki na panelu: %s"),
              gz_config_int(&a->cfg, "performance.show_stats", 1) ? T("yes", "tak")
@@ -644,6 +658,7 @@ static void draw_settings(gz_app *a) {
     snprintf(rows[6], sizeof rows[6], T("Scan now (Enter)", "Skanuj teraz (Enter)"));
     snprintf(rows[7], sizeof rows[7], T("Save config (Enter)", "Zapisz config (Enter)"));
     snprintf(rows[8], sizeof rows[8], T("System Info (Enter)", "Informacje systemowe (Enter)"));
+    snprintf(rows[9], sizeof rows[9], T("Display (Enter)", "Wyświetlacz (Enter)"));
 
     for (int i = 0; i < SET_ROWS; i++) {
         int ry = y + i * rh;
@@ -758,9 +773,10 @@ void gz_app_draw(gz_app *a) {
         case SCR_SETTINGS: draw_settings(a); break;
         case SCR_SYSTEM: draw_system(a); break;
         case SCR_SESSION: draw_session(a); break;
+        case SCR_KEYBINDS: draw_keybinds(a); break;
     }
     if (g_dialog_open) draw_dialog(a);
-    gz_display_flip(&a->disp);
+    gz_display_present(&a->disp, a->canvas->px, a->canvas->w, a->canvas->h);
     a->need_redraw = 0;
 }
 
@@ -854,6 +870,57 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
     GZ_INFO("launch: %s przez %s", g->name, b->id);
 }
 
+/* ---------------- KEYBINDY PER GRA ---------------- */
+
+#define KB_COUNT 12
+static const char *const KB_LABELS[KB_COUNT] = {
+    "A", "B", "Y", "X", "L", "R", "Start", "Select",
+    "Up", "Down", "Left", "Right"
+};
+
+static void draw_keybinds(gz_app *a) {
+    gz_canvas *c = a->canvas;
+    int sc = font_scale(a);
+    int rh = row_h(a);
+    int th = GZ_FONT_H * sc;
+    const gz_game *g = detail_game(a);
+    if (a->bind_capture >= 0)
+        draw_statusbar(a, T("Press a key...", "Naciśnij klawisz..."),
+                       T("Esc=Cancel  Del=Default", "Esc=Anuluj  Del=Domyślny"));
+    else
+        draw_statusbar(a, g ? g->name : T("Keybinds", "Keybindy"),
+                       T("Enter=Bind  Del=Default  Esc=Back",
+                         "Enter=Przypisz  Del=Domyślny  Esc=Wstecz"));
+    if (!g) {
+        gz_draw_text(c, 10, th + 8, T("Game not found.", "Nie znaleziono gry."),
+                     C_DIM, sc);
+        return;
+    }
+    int y = th + 6;
+    int bottom = c->h - (th + 4);
+    int max = (bottom - y) / rh;
+    if (max < 1) max = 1;
+    int first = a->kb_sel < max ? 0 : a->kb_sel - max + 1;
+    for (int i = first; i < KB_COUNT && i < first + max; i++) {
+        int ry = y + (i - first) * rh;
+        if (i == a->kb_sel) {
+            gz_fill_rect(c, 0, ry, c->w, rh - 1, C_SEL);
+            gz_vline(c, 0, ry, rh - 1, C_ACC);
+        }
+        char key[32];
+        if (i == a->bind_capture) {
+            snprintf(key, sizeof key, "...");
+        } else if (gz_keybinds_get(g->path, GZ_KB_BUTTONS[i], key, sizeof key) != 0) {
+            const char *d = gz_keybinds_default(GZ_KB_BUTTONS[i]);
+            snprintf(key, sizeof key, "%s", d ? d : "-");
+        }
+        char line[80];
+        snprintf(line, sizeof line, "%-7s %s", KB_LABELS[i], key);
+        gz_draw_text_clip(c, 10, ry + 3, c->w - 16, line,
+                          i == a->kb_sel ? C_FG : C_DIM, sc);
+    }
+}
+
 /* ---------------- klawiatura ---------------- */
 
 static void open_library(gz_app *a, const home_item *it) {
@@ -896,6 +963,35 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
         if (act == GZ_ACT_BACK || act == GZ_ACT_ENTER || act == GZ_ACT_QUIT) {
             g_dialog_open = 0;
             a->need_redraw = 1;
+        }
+        return;
+    }
+
+    /* edytor keybindów: przechwytujemy SUROWY klawisz (nie akcję) */
+    if (a->screen == SCR_KEYBINDS && a->bind_capture >= 0) {
+        if (ev->repeat) return;
+        int rk = a->input.last_key;
+        const gz_game *g = detail_game(a);
+        if (rk == KEY_ESC) {
+            a->bind_capture = -1;
+        } else if (rk == KEY_BACKSPACE || rk == KEY_DELETE) {
+            if (g && gz_keybinds_set(g->path, GZ_KB_BUTTONS[a->bind_capture], NULL) == 0)
+                gz_app_set_status(a, T("Default restored", "Przywrócono domyślny"));
+            a->bind_capture = -1;
+        } else if (!g) {
+            a->bind_capture = -1;
+        } else if (rk < 0) {
+            a->bind_capture = -1;
+        } else {
+            const char *nm = gz_ra_key_name(rk);
+            if (!nm)
+                gz_app_set_status(a, T("Key not supported by RetroArch",
+                                       "Klawisz nieobsługiwany przez RetroArch"));
+            else if (gz_keybinds_set(g->path, GZ_KB_BUTTONS[a->bind_capture], nm) == 0)
+                gz_app_set_status(a, "%s = %s", KB_LABELS[a->bind_capture], nm);
+            else
+                gz_app_set_status(a, T("Save failed", "Błąd zapisu"));
+            a->bind_capture = -1;
         }
         return;
     }
@@ -1019,13 +1115,36 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                 a->need_redraw = 1;
             } else if (act == GZ_ACT_ENTER || act == GZ_ACT_LEFT || act == GZ_ACT_RIGHT) {
                 int dir = act == GZ_ACT_LEFT ? -1 : 1;
+                if (a->disp_sel == 1) {
+                    /* rozdzielczość: auto + tryby z sysfs (dynamiczna lista) */
+                    char vals[GZ_MAX_MODES + 1][16];
+                    int n = 0;
+                    snprintf(vals[n++], sizeof vals[0], "auto");
+                    for (int i = 0; i < a->disp.nmodes && n <= GZ_MAX_MODES; i++)
+                        snprintf(vals[n++], sizeof vals[0], "%s", a->disp.modes[i]);
+                    const char *cur =
+                        gz_config_str(&a->cfg, "display.resolution", "auto");
+                    int idx = 0;
+                    for (int i = 0; i < n; i++)
+                        if (!strcmp(vals[i], cur)) idx = i;
+                    idx = (idx + dir + n) % n;
+                    gz_config_set_str(&a->cfg, "display.resolution", vals[idx]);
+                    gz_config_save(&a->cfg);
+                    int rc = gz_display_apply_resolution(&a->disp, vals[idx]);
+                    if (rc != 0 && strcmp(vals[idx], "auto"))
+                        gz_app_set_status(a, T("Mode refused: %s", "Odmowa trybu: %s"),
+                                          vals[idx]);
+                    else
+                        gz_app_set_status(a, "resolution = %s", vals[idx]);
+                    break;
+                }
                 const char *const *tab = NULL;
                 const char *key = NULL;
                 switch (a->disp_sel) {
                     case 0: tab = DISPLAY_MODES; key = "display.mode"; break;
-                    case 1: tab = LOSS_POLICIES; key = "display.hdmi_loss_policy"; break;
-                    case 2: tab = SCALES; key = "display.scale"; break;
-                    case 3: tab = ASPECTS; key = "display.aspect"; break;
+                    case 2: tab = LOSS_POLICIES; key = "display.hdmi_loss_policy"; break;
+                    case 3: tab = SCALES; key = "display.scale"; break;
+                    case 4: tab = ASPECTS; key = "display.aspect"; break;
                     default: break;
                 }
                 if (tab && key) {
@@ -1036,6 +1155,12 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                     gz_config_set_str(&a->cfg, key, tab[idx]);
                     gz_config_save(&a->cfg);
                     gz_app_set_status(a, "%s = %s", key, tab[idx]);
+                    if (!strcmp(key, "display.mode")) {
+                        /* zmiana preferowanego wyjścia → otwórz fb od nowa */
+                        gz_display_set_prefer(&a->disp, tab[idx]);
+                        gz_display_reopen_fb(&a->disp);
+                        a->need_redraw = 1;
+                    }
                 }
             }
             break;
@@ -1100,8 +1225,31 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                     case 8:
                         a->screen = SCR_SYSTEM;
                         break;
+                    case 9:
+                        a->disp_sel = 0;
+                        a->screen = SCR_DISPLAY;
+                        break;
                 }
                 a->need_redraw = 1;
+            }
+            break;
+
+        case SCR_KEYBINDS:
+            if (act == GZ_ACT_UP)
+                a->kb_sel = (a->kb_sel + KB_COUNT - 1) % KB_COUNT;
+            else if (act == GZ_ACT_DOWN)
+                a->kb_sel = (a->kb_sel + 1) % KB_COUNT;
+            else if (act == GZ_ACT_ENTER)
+                a->bind_capture = a->kb_sel;
+            else if (act == GZ_ACT_BACK) {
+                a->bind_capture = -1;
+                a->screen = SCR_DETAIL;
+                a->need_redraw = 1;
+            } else if (a->input.last_key == KEY_BACKSPACE ||
+                       a->input.last_key == KEY_DELETE) {
+                const gz_game *g = detail_game(a);
+                if (g && gz_keybinds_set(g->path, GZ_KB_BUTTONS[a->kb_sel], NULL) == 0)
+                    gz_app_set_status(a, T("Default restored", "Przywrócono domyślny"));
             }
             break;
 
@@ -1134,6 +1282,11 @@ void gz_app_tick(gz_app *a) {
         }
     }
 
+    /* Podczas aktywnej gry NIE odświeżamy UI co1 s (perf/status):
+     * co-sekundowy render+flip to skok CPU, który dokłada się do
+     * zacinania dźwięku. Ekran sesji odświeża się na klawiszach. */
+    if (a->session.active) return;
+
     /* status TTL */
     if (a->status_ttl_s > 0) {
         a->status_ttl_s--;
@@ -1160,6 +1313,7 @@ void gz_app_tick(gz_app *a) {
 
 int gz_app_init(gz_app *a, int sim_mode, const char *sim_dir, int no_scan) {
     memset(a, 0, sizeof *a);
+    a->bind_capture = -1;
     a->sim_mode = sim_mode;
     if (sim_dir) snprintf(a->sim_dir, sizeof a->sim_dir, "%s", sim_dir);
 
@@ -1192,10 +1346,15 @@ int gz_app_init(gz_app *a, int sim_mode, const char *sim_dir, int no_scan) {
     gz_backend_probe_all();
 
     gz_display_init(&a->disp, NULL);
+    gz_display_set_prefer(&a->disp,
+                          gz_config_str(&a->cfg, "display.mode", "auto"));
     gz_display_open_uevent(&a->disp);
     gz_display_open_fb(&a->disp);
-    a->canvas = gz_canvas_wrap(gz_display_pixels(&a->disp),
-                               gz_display_w(&a->disp), gz_display_h(&a->disp));
+    /* Canvas NIE jest spięty z fb: logika UI ma własny bufor, a
+     * gz_display_present skaluje go na fb z ramką (pełny ekran HDMI). */
+    int cw = gz_display_w(&a->disp), ch = gz_display_h(&a->disp);
+    if (cw >= 960) { cw = 640; ch = 360; }   /* duży fb (HDMI): UI16:9, skala2 */
+    a->canvas = gz_canvas_new(cw, ch);
 
     gz_input_init(&a->input);
     char km[768];

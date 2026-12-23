@@ -1,4 +1,5 @@
 #include "gz_backend.h"
+#include "gz_keybinds.h"
 #include "gz_paths.h"
 #include "gz_i18n.h"
 #include "gz_log.h"
@@ -318,7 +319,8 @@ const char *gz_core_for_platform(const gz_config *cfg, const char *platform) {
 /* ---------------- budowanie argv ---------------- */
 
 static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
-                              const char *game_name, char *out, size_t outsz) {
+                              const char *game_name, const char *game_path,
+                              char *out, size_t outsz) {
     const gz_paths *p = gz_paths_get();
     out[0] = 0;
     if (!p) return;
@@ -345,18 +347,34 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     if (gz_config_int(cfg, "performance.vsync", 0))
         gz_buf_puts(&b, "video_vsync = \"true\"\n");
     /* Audio: RetroArch buforuje w ms (audio_latency, domyślnie64 — na
-     * tym sprzęcie trzaski). Nasz performance.audio_buffer (512/1024/2048
-     * „próbek") mapujemy na64/128/256 ms i wymuszamy audio_sync, żeby
-     * pętla audio-wideo się nie rozjeżdżała (trzaski = underrun bufora,
-     * docs.libretro). audio_buffer_size zostaje dla zgodności. */
+     * tym sprzęcie trzaski). performance.audio_buffer (512/1024/2048)
+     * mapujemy na128/256/512 ms (bufor/4 — przy128 ms dźwięk dalej
+     * zacinał się na urządzeniu) + audio_sync; video_threaded odciąża
+     * wątek AV na słabszym CPU (klasyczny fix trzasków). */
     int abuf = gz_config_int(cfg, "performance.audio_buffer", 1024);
-    int alat = abuf / 8;
+    int alat = abuf / 4;
     if (alat < 64) alat = 64;
     if (alat > 512) alat = 512;
     gz_buf_printf(&b, "audio_latency = %d\n", alat);
     gz_buf_puts(&b, "audio_sync = \"true\"\n");
     gz_buf_printf(&b, "audio_buffer_size = %d\n", abuf);
+    gz_buf_puts(&b, "video_threaded = \"true\"\n");
     gz_buf_puts(&b, "quit_press_twice = \"true\"\n");
+    /* szybszy start: bez skanu gamepadów, bez zapisu configa i historii
+     * przy wyjściu (input_autodetect = enumeration udev przy każdym
+     * uruchomieniu — klawiatura evdev tego nie potrzebuje). */
+    gz_buf_puts(&b, "input_autodetect_enable = \"false\"\n");
+    gz_buf_puts(&b, "config_save_on_exit = \"false\"\n");
+    gz_buf_puts(&b, "history_list_enable = \"false\"\n");
+    /* keybindy per gra: input_player1_<btn> = "<klawisz>" */
+    if (game_path && game_path[0]) {
+        for (int i = 0; GZ_KB_BUTTONS[i]; i++) {
+            char k[32];
+            if (gz_keybinds_get(game_path, GZ_KB_BUTTONS[i], k, sizeof k) == 0)
+                gz_buf_printf(&b, "input_player1_%s = \"%s\"\n",
+                              GZ_KB_BUTTONS[i], k);
+        }
+    }
     char *text = gz_buf_detach(&b);
     gz_write_file(out, text, strlen(text));
     free(text);
@@ -494,7 +512,8 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
 
     if (!strcmp(b->id, "retroarch")) {
         char cfgfile[768];
-        gen_retroarch_cfg(cfg, platform, game_name, cfgfile, sizeof cfgfile);
+        gen_retroarch_cfg(cfg, platform, game_name, game_path,
+                          cfgfile, sizeof cfgfile);
         gz_strlist_push(argv, b->resolved);
         if (core_path[0]) {
             gz_strlist_push(argv, "-L");

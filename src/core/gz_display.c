@@ -66,6 +66,7 @@ int gz_display_init(gz_display *d, const char *sysfs_root) {
     memset(d, 0, sizeof *d);
     d->fb_fd = -1;
     d->uevent_fd = -1;
+    snprintf(d->prefer, sizeof d->prefer, "auto");
     const char *root = sysfs_root;
     if (!root) root = getenv("GZ_SYSFS_ROOT");
     if (!root) root = "/sys";
@@ -123,50 +124,199 @@ int gz_display_wait(gz_display *d, int timeout_ms) {
 
 /* ---------------- framebuffer ---------------- */
 
-int gz_display_open_fb(gz_display *d) {
-    const char *env = getenv("LV_LINUX_FBDEV_DEVICE");
-    if (!env) env = getenv("APPLAUNCH_LINUX_FBDEV_DEVICE");
-    if (!env) env = "/dev/fb_lcd";
-    snprintf(d->fb_path, sizeof d->fb_path, "%s", env);
+static void fb_detach(gz_display *d) {
+    if (d->fb_mem && d->fb_mem != (unsigned char *)d->sim_fb)
+        munmap(d->fb_mem, d->fb_len);
+    if (d->fb_fd >= 0) close(d->fb_fd);
+    free(d->sim_fb);
+    d->fb_fd = -1;
+    d->fb_mem = NULL;
+    d->sim_fb = NULL;
+    d->fb_len = 0;
+    d->is_sim = 0;
+    d->on_external = 0;
+}
 
-    int fd = open(d->fb_path, O_RDWR);
-    if (fd < 0) {
-        GZ_WARN("display: nie można otworzyć %s (%s) — bufor symulowany 320x170",
-                d->fb_path, strerror(errno));
-        d->is_sim = 1;
-        d->fb_w = 320;
-        d->fb_h = 170;
-        d->fb_bpp = 16;
-        d->sim_fb = gz_xcalloc((size_t)d->fb_w * d->fb_h, sizeof(uint16_t));
-        return 0;
-    }
+static int fb_attach(gz_display *d, const char *path, int external) {
+    int fd = open(path, O_RDWR);
+    if (fd < 0) return -1;
     struct fb_var_screeninfo v;
-    if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0) {
-        GZ_WARN("display: FBIOGET_VSCREENINFO: %s", strerror(errno));
-        close(fd);
-        d->is_sim = 1;
-        d->fb_w = 320; d->fb_h = 170; d->fb_bpp = 16;
-        d->sim_fb = gz_xcalloc((size_t)d->fb_w * d->fb_h, sizeof(uint16_t));
-        return 0;
-    }
+    if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0) { close(fd); return -1; }
     struct fb_fix_screeninfo f;
+    memset(&f, 0, sizeof f);
     ioctl(fd, FBIOGET_FSCREENINFO, &f);
+    void *mem = mmap(NULL, f.smem_len ? f.smem_len : 4096,
+                     PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (mem == MAP_FAILED) { close(fd); return -1; }
     d->fb_fd = fd;
+    d->fb_mem = mem;
     d->fb_w = (int)v.xres;
     d->fb_h = (int)v.yres;
     d->fb_bpp = (int)v.bits_per_pixel;
     d->fb_len = f.smem_len;
-    void *mem = mmap(NULL, d->fb_len ? d->fb_len : 4096, PROT_READ | PROT_WRITE,
-                     MAP_SHARED, fd, 0);
-    if (mem == MAP_FAILED) {
-        GZ_ERROR("display: mmap %s: %s", d->fb_path, strerror(errno));
-        close(fd);
-        d->fb_fd = -1;
+    d->on_external = external;
+    snprintf(d->fb_path, sizeof d->fb_path, "%s", path);
+    GZ_INFO("display: framebuffer %s %dx%d %dbpp%s", path, d->fb_w, d->fb_h,
+            d->fb_bpp, external ? " (HDMI)" : "");
+    return 0;
+}
+
+static void fb_sim(gz_display *d) {
+    d->is_sim = 1;
+    d->fb_fd = -1;
+    d->fb_mem = NULL;
+    d->on_external = 0;
+    d->fb_w = 320;
+    d->fb_h = 170;
+    d->fb_bpp = 16;
+    d->sim_fb = gz_xcalloc((size_t)d->fb_w * d->fb_h, sizeof(uint16_t));
+    GZ_WARN("display: brak framebuffera — bufor symulowany 320x170");
+}
+
+/* Kontrakt Gh0stOS („The screen"): ścieżka = $LV_LINUX_FBDEV_DEVICE →
+ * /dev/fb_lcd; NIE zakładamy fb0/fb1 — na TV driver podstawia wirtualny
+ * ekran pod tym samym env. prefer (auto|panel|hdmi) steruje tylko tym,
+ * czy przy podłączonym HDMI szukamy większego ekranu wirtualnego. */
+int gz_display_open_fb(gz_display *d) {
+    fb_detach(d);
+    const char *env = getenv("LV_LINUX_FBDEV_DEVICE");
+    if (!env) env = getenv("APPLAUNCH_LINUX_FBDEV_DEVICE");
+    char path[128];
+    snprintf(path, sizeof path, "%s", env ? env : "/dev/fb_lcd");
+    if (!d->prefer[0]) snprintf(d->prefer, sizeof d->prefer, "auto");
+
+    if (fb_attach(d, path, 0) != 0) {
+        fb_sim(d);
+        return 0;
+    }
+    /* wirtualny ekran TV przy HDMI: większy niż panel → traktuj jako HDMI */
+    d->on_external = d->hdmi_connected &&
+                     (d->fb_w > 480 || d->fb_h > 270);
+    return 0;
+}
+
+int gz_display_reopen_fb(gz_display *d) {
+    fb_detach(d);
+    return gz_display_open_fb(d);
+}
+
+void gz_display_set_prefer(gz_display *d, const char *mode) {
+    snprintf(d->prefer, sizeof d->prefer, "%s",
+             mode && *mode ? mode : "auto");
+}
+
+int gz_display_refresh_modes(gz_display *d) {
+    d->nmodes = 0;
+    if (d->nconn <= 0) return 0;
+    char path[600];
+    snprintf(path, sizeof path, "%s/class/drm/%s/modes", d->sysfs,
+             d->connectors[0]);
+    char *text = NULL;
+    if (gz_read_file(path, &text, NULL) != 0) return 0;
+    char *save = NULL;
+    for (char *ln = strtok_r(text, "\n", &save);
+         ln && d->nmodes < GZ_MAX_MODES; ln = strtok_r(NULL, "\n", &save)) {
+        gz_trim(ln);
+        if (!strchr(ln, 'x')) continue;               /* tylko "WxH" */
+        snprintf(d->modes[d->nmodes], sizeof d->modes[0], "%s", ln);
+        d->nmodes++;
+    }
+    free(text);
+    return d->nmodes;
+}
+
+int gz_display_apply_resolution(gz_display *d, const char *res) {
+    if (!res || !strcmp(res, "auto")) return 0;        /* auto = bez zmian */
+    int w = 0, h = 0;
+    if (sscanf(res, "%dx%d", &w, &h) != 2 || w < 160 || h < 120) {
+        GZ_WARN("display: nieznany tryb '%s'", res);
         return -1;
     }
-    d->fb_mem = mem;
-    GZ_INFO("display: framebuffer %s %dx%d %dbpp", d->fb_path, d->fb_w, d->fb_h, d->fb_bpp);
+    if (d->fb_fd < 0) {
+        GZ_WARN("display: brak otwartego fb — tryb niezmieniony");
+        return -1;
+    }
+    struct fb_var_screeninfo v;
+    if (ioctl(d->fb_fd, FBIOGET_VSCREENINFO, &v) != 0) return -1;
+    v.xres = (unsigned)w;
+    v.yres = (unsigned)h;
+    v.xres_virtual = (unsigned)w;
+    v.yres_virtual = (unsigned)h;
+    v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+    if (ioctl(d->fb_fd, FBIOPUT_VSCREENINFO, &v) != 0) {
+        GZ_WARN("display: FBIOPUT_VSCREENINFO %s: %s (wymaga uprawnień?)",
+                res, strerror(errno));
+        return -1;
+    }
+    struct fb_var_screeninfo v2;
+    if (ioctl(d->fb_fd, FBIOGET_VSCREENINFO, &v2) == 0) {
+        d->fb_w = (int)v2.xres;
+        d->fb_h = (int)v2.yres;
+    }
+    GZ_INFO("display: tryb %dx%d ustawiony", d->fb_w, d->fb_h);
     return 0;
+}
+
+/* ---------------- presentacja (pełny ekran + ramka) ---------------- */
+
+static void px_hline(uint16_t *dst, int dw, int dh, int x, int y, int w,
+                     uint16_t c) {
+    if (y < 0 || y >= dh) return;
+    for (int i = 0; i < w; i++) {
+        int xx = x + i;
+        if (xx >= 0 && xx < dw) dst[y * dw + xx] = c;
+    }
+}
+
+static void px_vline(uint16_t *dst, int dw, int dh, int x, int y, int h,
+                     uint16_t c) {
+    if (x < 0 || x >= dw) return;
+    for (int i = 0; i < h; i++) {
+        int yy = y + i;
+        if (yy >= 0 && yy < dh) dst[yy * dw + x] = c;
+    }
+}
+
+void gz_display_present(gz_display *d, const uint16_t *src, int sw, int sh) {
+    if (!d || !src || sw <= 0 || sh <= 0) return;
+    uint16_t *dst = gz_display_pixels(d);
+    int dw = gz_display_w(d), dh = gz_display_h(d);
+    if (!dst) return;
+    if (dw == sw && dh == sh) {
+        memcpy(dst, src, (size_t)sw * sh * sizeof(uint16_t));
+    } else {
+        /* rama: ciemny border wokół + akcent wokół obrazu (jak UI) */
+        const uint16_t FRAME = 0x2124;   /* C_SEL */
+        const uint16_t ACC = 0x3DDF;     /* C_ACC */
+        const uint16_t BG = 0x10A2;      /* C_BG */
+        for (size_t i = 0; i < (size_t)dw * dh; i++) dst[i] = FRAME;
+        int scale = dw / sw < dh / sh ? dw / sw : dh / sh;
+        int vw, vh, ox, oy;
+        if (scale < 1) {                 /* fb mniejszy niż canvas: rozciągnij */
+            vw = dw; vh = dh; ox = 0; oy = 0;
+        } else {
+            vw = sw * scale;
+            vh = sh * scale;
+            ox = (dw - vw) / 2;
+            oy = (dh - vh) / 2;
+            for (int y = oy; y < oy + vh; y++) {
+                uint16_t *row = dst + y * dw;
+                for (int x = ox; x < ox + vw; x++) row[x] = BG;
+            }
+        }
+        for (int y = 0; y < vh; y++) {
+            int sy = y * sh / vh;
+            const uint16_t *srow = src + (size_t)sy * sw;
+            uint16_t *row = dst + (size_t)(oy + y) * dw + ox;
+            for (int x = 0; x < vw; x++) row[x] = srow[x * sw / vw];
+        }
+        /* akcent: prostokąt2 px wokół obrazu */
+        px_hline(dst, dw, dh, ox - 2, oy - 2, vw + 4, ACC);
+        px_hline(dst, dw, dh, ox - 2, oy + vh + 1, vw + 4, ACC);
+        px_vline(dst, dw, dh, ox - 2, oy - 2, vh + 4, ACC);
+        px_vline(dst, dw, dh, ox + vw + 1, oy - 2, vh + 4, ACC);
+    }
+    gz_display_flip(d);                  /*32bpp: konwersja pośrednia → fb */
 }
 
 void gz_display_close(gz_display *d) {

@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define GZ_MAX_CONNECTORS 8
+#define GZ_MAX_MODES 12
 
 typedef struct {
     char sysfs[256];                     /* korzeń sysfs (mock w testach: GZ_SYSFS_ROOT) */
@@ -23,6 +24,12 @@ typedef struct {
     int  is_sim;                         /* 1 = brak /dev/fb* → własny bufor 320x170 */
     uint16_t *sim_fb;
     char fb_path[128];
+
+    /* preferowany wyjście (auto|panel|hdmi) + eski FB + tryby DRM */
+    char prefer[16];                   /* ustawiane z configa display.mode */
+    int  on_external;                  /*1 = rysujemy na fb zewnętrznych (HDMI) */
+    char modes[GZ_MAX_MODES][16];      /* "1920x1080", … z sysfs connectora */
+    int  nmodes;
 } gz_display;
 
 /* Inicjalizacja: sysfs_root=NULL → env GZ_SYSFS_ROOT lub /sys. */
@@ -48,5 +55,18 @@ void      gz_display_flip(gz_display *d);
 
 /* Nazwa polityki: ask|keep|relaunch (z configa) — helper dla UI. */
 const char *gz_display_state_name(const gz_display *d);
+
+/* Preferencja wyjścia: auto|panel|hdmi (po zmianie warto zamknąć i
+ * otworzyć fb ponownie — gz_display_reopen_fb). */
+void gz_display_set_prefer(gz_display *d, const char *mode);
+/* Czyta listę trybów (WxH) z sysfs podłączonego connectora. Zwraca n. */
+int  gz_display_refresh_modes(gz_display *d);
+/* "auto" = bez zmian; "WxH" = FBIOPUT_VSCREENINFO (best-effort; -1 = odmowa). */
+int  gz_display_apply_resolution(gz_display *d, const char *res);
+/* Hotplug: zamknij bieżący fb i otwórz ponownie wg prefer+stanu HDMI. */
+int  gz_display_reopen_fb(gz_display *d);
+/* Presentacja: skopiuj/skaluj canvas na fb (nearest) z ramką wokół
+ * obrazu, gdy wymiary się różnią (pełny ekran + ramka). */
+void gz_display_present(gz_display *d, const uint16_t *src, int sw, int sh);
 
 #endif

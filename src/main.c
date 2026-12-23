@@ -141,7 +141,11 @@ static int run_live(gz_app *a) {
         }
         if (pr > 0 && idx_uev >= 0 && (fds[idx_uev].revents & POLLIN)) {
             if (gz_display_wait(&a->disp, 0)) {
+                /* podłączenie/wypięcie HDMI → przełącz framebuffer
+                 * (auto/hdmi) i przerysuj UI na nowym wyjściu */
+                gz_display_reopen_fb(&a->disp);
                 gz_app_set_status(a, "%s", gz_display_state_name(&a->disp));
+                a->need_redraw = 1;
             }
         }
         if (pr > 0 && idx_watch >= 0 && (fds[idx_watch].revents & POLLIN)) {

@@ -3,7 +3,7 @@
 [![CI](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg)](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/NotonPL/GameHub-Zero/releases)
-[![Testy: 192 OK](https://img.shields.io/badge/testy-192%20OK-brightgreen.svg)](tests/test_all.c)
+[![Testy: 215 OK](https://img.shields.io/badge/testy-215%20OK-brightgreen.svg)](tests/test_all.c)
 
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero / Gh0st OS.**
 
@@ -25,8 +25,8 @@ przebudowy launchera.
 | | |
 |---|---|
 | Panel | 320×170 (ST7789, framebuffer `/dev/fb_lcd`) |
-| HDMI | wykrywanie hot-plug przez DRM sysfs + netlink uevent |
-| Wejście | klawiatura evdev (TCA8418), mapowanie w `keymap.json` |
+| HDMI | hot-plug DRM/uevent + przełączanie fb, tryby z sysfs, pełny ekran z ramką |
+| Wejście | evdev (TCA8418), `keymap.json` + **keybindy per gra** (`keybinds.json`) |
 | Dane | SQLite (wbudowany amalgamation), config JSON |
 | Build | C99, zero twardych zależności; statyczne zasoby w repo |
 
@@ -132,6 +132,7 @@ platforma → rdzeń, warianty i rozwiązywanie problemów:
 └── Config/
     ├── config.json          # ustawienia (domyślne tworzone przy starcie)
     ├── keymap.json          # mapowanie klawiszy (F4 na ekranie Kontrolery)
+    ├── keybinds.json        # keybindy per gra (Szczegóły → Keybindy)
     └── backends/*.json      # własne backendy (pluginy JSON)
 ```
 
@@ -145,8 +146,7 @@ platforma → rdzeń, warianty i rozwiązywanie problemów:
 | F1 / F2 / F3 | Wszystkie gry / Ulubione / Emulatory |
 | F5 | szybkie uruchomienie gry z listy |
 | F4 | zapis `keymap.json` (ekran Kontrolery) |
-| F10 | Ustawienia (pełne; System Info jest na końcu listy Ustawień) |
-| Q | wyjście (Home) |
+| F10 | Ustawienia (pełne; Display i System Info na końcu listy Ustawień) |
 
 ## Architektura i etapy
 
@@ -160,7 +160,7 @@ platforma → rdzeń, warianty i rozwiązywanie problemów:
 | 1 | Audyt środowiska i ekosystemu | ✅ `docs/audit.md` |
 | 2 | Minimalny launcher (UI, skan, biblioteka, procesy, config, klawiatura) | ✅ `make test` (120 testów), symulator |
 | 3 | Emulator Manager: RetroArch (NES…PS1) + DOSBox + ScummVM | ✅ detekcja/argv/eksport configów; ⏳ test na urządzeniu |
-| 4 | HDMI: hot-plug, przełączanie, polityki | ✅ detekcja DRM/uevent (mocksysfs w testach); ⏳ na sprzęcie |
+| 4 | HDMI: hot-plug, przełączanie, polityki, rozdzielczości | ✅ detekcja + przełączanie fb + tryby sysfs + ramka (mock w testach); ⏳ na sprzęcie |
 | 5 | Kontrolery USB/BT + profile mapowania | ⏳ |
 | 6–8 | PS1 po testach, optymalizacja, finalizacja | ⏳ |
 

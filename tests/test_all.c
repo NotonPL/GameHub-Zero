@@ -9,6 +9,7 @@
 #include "../src/core/gz_library.h"
 #include "../src/core/gz_backend.h"
 #include "../src/core/gz_display.h"
+#include "../src/core/gz_keybinds.h"
 #include "../src/core/gz_input.h"
 #include "../src/core/gz_runner.h"
 #include "../src/core/gz_watch.h"
@@ -369,11 +370,27 @@ static void test_display(void) {
              dir, dir, dir, dir, dir);
     CHECK(system(cmd) == 0, "sysfs fixture");
 
+    /* tryby DRM connectora (listopad: sysfs modes) */
+    snprintf(cmd, sizeof cmd,
+             "printf '1920x1080\n1280x720\n' > '%s/class/drm/card0-HDMI-A-1/modes'",
+             dir);
+    CHECK(system(cmd) == 0, "modes fixture");
+
     gz_display d;
     CHECK(gz_display_init(&d, dir) == 0, "display init");
     CHECK(d.hdmi_connected == 1, "hdmi detected");
     CHECK(d.nconn == 1, "one external connector");
     CHECK(strstr(d.connectors[0], "HDMI") != NULL, "connector name");
+    CHECK(gz_display_refresh_modes(&d) == 2, "modes odczytane");
+    CHECK(!strcmp(d.modes[0], "1920x1080") && !strcmp(d.modes[1], "1280x720"),
+          "kolejność trybów");
+    gz_display_set_prefer(&d, "hdmi");
+    CHECK(!strcmp(d.prefer, "hdmi"), "prefer=hdmi");
+    gz_display_set_prefer(&d, NULL);
+    CHECK(!strcmp(d.prefer, "auto"), "prefer default auto");
+    CHECK(gz_display_apply_resolution(&d, "auto") == 0, "auto = no-op");
+    CHECK(gz_display_apply_resolution(&d, "640x480") != 0, "brak fb → odmowa");
+    CHECK(gz_display_apply_resolution(&d, "bogus") != 0, "bogus → -1");
 
     /* odłączenie HDMI */
     snprintf(cmd, sizeof cmd, "echo disconnected > '%s/class/drm/card0-HDMI-A-1/status'", dir);
@@ -388,6 +405,21 @@ static void test_display(void) {
     gz_display_init(&d2, "/tmp/gz-no-such-sysfs");
     CHECK(d2.hdmi_connected == 0, "missing sysfs safe");
     gz_display_close(&d2);
+
+    /* present: skala + ramka na buforze symulowanym */
+    gz_display dp;
+    gz_display_init(&dp, "/tmp/gz-no-such-sysfs");
+    setenv("LV_LINUX_FBDEV_DEVICE", "/nonexistent-gz-fb", 1);
+    gz_display_open_fb(&dp);
+    CHECK(dp.is_sim, "sim fb do present");
+    uint16_t *src = malloc(64 * 48 * sizeof(uint16_t));
+    for (int i = 0; i < 64 * 48; i++) src[i] = 0xFFFF;
+    gz_display_present(&dp, src, 64, 48);
+    CHECK(dp.sim_fb[0] == 0x2124, "ramka w rogu (FRAME)");
+    CHECK(dp.sim_fb[(170 / 2) * 320 + 160] == 0xFFFF, "środek obrazu (biały)");
+    free(src);
+    unsetenv("LV_LINUX_FBDEV_DEVICE");
+    gz_display_close(&dp);
 }
 
 /* ---------- input ---------- */
@@ -507,6 +539,8 @@ static void test_backend(void) {
           "fixture rdzenia");
     char nespath[400];
     snprintf(nespath, sizeof nespath, "%s/Games/Nintendo/NES/A.nes", home);
+    /* keybindy per gra: a → k (przed build, żeby append.cfg je przejął) */
+    CHECK(gz_keybinds_set(nespath, "a", "k") == 0, "keybind set");
     gz_strlist_init(&argv);
     CHECK(gz_backend_build_argv(br, nespath, "nes", "A", &cfg, &argv) == 0,
           "retroarch argv");
@@ -523,11 +557,32 @@ static void test_backend(void) {
     char *actxt = NULL;
     CHECK(gz_read_file(ap, &actxt, NULL) == 0 && actxt != NULL, "append.cfg odczyt");
     if (actxt) {
-        CHECK(strstr(actxt, "audio_latency = 128") != NULL, "audio_latency=128ms (1024/8)");
+        CHECK(strstr(actxt, "audio_latency = 256") != NULL, "audio_latency=256ms (1024/4)");
+        CHECK(strstr(actxt, "video_threaded") != NULL, "video_threaded (fix trzasków)");
+        CHECK(strstr(actxt, "input_autodetect_enable = \"false\"") != NULL,
+              "autodetect off (szybszy start)");
         CHECK(strstr(actxt, "audio_sync") != NULL, "audio_sync wymuszony");
+        CHECK(strstr(actxt, "input_player1_a = \"k\"") != NULL,
+              "keybind per gra w append.cfg");
         free(actxt);
     }
     gz_strlist_free(&argv);
+
+    /* keybindy: odczyt, wyczyszczenie do domyślnego */
+    char kbkey[32];
+    CHECK(gz_keybinds_get(nespath, "a", kbkey, sizeof kbkey) == 0 &&
+          !strcmp(kbkey, "k"), "keybind get");
+    CHECK(gz_keybinds_set(nespath, "a", NULL) == 0, "keybind clear");
+    CHECK(gz_keybinds_get(nespath, "a", kbkey, sizeof kbkey) != 0,
+          "po clear brak nadpisania");
+
+    /* evdev → nazwy RetroArch */
+    CHECK(gz_ra_key_name(KEY_F) && !strcmp(gz_ra_key_name(KEY_F), "f"), "ra: f");
+    CHECK(gz_ra_key_name(KEY_LEFT) && !strcmp(gz_ra_key_name(KEY_LEFT), "left"),
+          "ra: left");
+    CHECK(gz_ra_key_name(KEY_SPACE) && !strcmp(gz_ra_key_name(KEY_SPACE), "space"),
+          "ra: space");
+    CHECK(gz_ra_key_name(KEY_1) == NULL, "ra: cyfra poza listą nazw");
 
     /* własny backend z JSON */
     char bdir[400];
@@ -802,14 +857,16 @@ static void test_ui_nav(void) {
         return;
     }
     CHECK(a.screen == SCR_HOME, "start = home");
+    CHECK(a.input.map[KEY_Q] != GZ_ACT_QUIT, "Q = wycofane (brak bindu)");
 
     gz_input_event ev;
     memset(&ev, 0, sizeof ev);
     ev.pressed = 1;
 
-    /* menu:11 pozycji (0..10) — dziesięć dół = Settings */
-    for (int i = 0; i < 10; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
-    CHECK(a.home_sel == 10, "home_sel = Settings");
+    /* menu:10 pozycji (0..9; Display przeniesiony do Settings) —
+     * dziewięć dół = Settings */
+    for (int i = 0; i < 9; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
+    CHECK(a.home_sel == 9, "home_sel = Settings");
     ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
     CHECK(a.screen == SCR_SETTINGS, "enter -> Settings");
 
