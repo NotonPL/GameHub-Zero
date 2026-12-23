@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# 002cdef4e8ef256acc17794ce835626c64557b0d087d1f4abc24ba41ce6bb2b7
+# 8b5e44bcc07614b02479505602b470fe9c186850c210922a8f2c322352bf79e5
 ```
 
 ## Instalacja na Cardputer Zero
@@ -42,17 +42,22 @@ launcher — sam zeskanuje bibliotekę.
 
 ## Keybindy per gra, ekran i HDMI
 
+- **wszystko BEZ klawisza Fn** — w grach kierunki na legendach
+  **F/X/Z/C** (bez Fn!), A = **Spacja**, B = **Shift** (X/Z zajęte przez
+  kierunki). Żaden przycisk nie wymaga Fn — trzymanie Fn nie psuje
+  pozostałych klawiszy.
 - **Keybindy per gra**: Szczegóły gry → „Keybindy (na grę)" — dowolny
-  klawisz → dowolny przycisk RetroPad (A/B/X/Y/L/R/Start/Select/strzałki).
+  klawisz → dowolny przycisk RetroPad (A/B/X/Y/L/R/Start/Select/kierunki).
   Zapis w `Config/keybinds.json`, aplikowane do `append.cfg` jako
-  `input_player1_*`. Del = powrót do domyślnego. Kierunki domyślnie
-  zostają na **strzałkach** (Fn+klawisz wg kontraktu Gh0stOS).
+  `input_player1_*` (nadpisanie wygrywa nad globalnym). Del = powrót do
+  domyślnego.
 - **ekran w Ustawieniach**: „Wyświetlacz" przeniesiony z menu głównego;
   nowe wiersze **Rozdzielczość** (auto + lista trybów z sysfs) i
   **Wyjście** (Panel/HDMI).
-- **HDMI**: przełączanie framebuffera przy hot-plug (auto/panel/hdmi),
-  **pełny ekran z ramką** — UI skalowane nearest na duże fb + ramka
-  wokół obrazu; logika UI w osobnym buforze (640×360 przy ≥960 px).
+- **HDMI z obrazem**: przy hot-plug drugi framebuffer (wirtualny ekran
+  TV) jest **dynamicznie wykrywany z sysfs** (bez hardcoded fb0/fb1 —
+  kontrakt) i podmieniany, gdy jest większy od panelu; **pełny ekran
+  z ramką** — UI skalowane nearest + ramka (640×360 przy ≥960 px).
 - **Q=Exit usunięte** — bind i pasek statusu (wyjście: Esc na Home).
 
 ## Poprawki: dźwięk i strzałki bez Fn
@@ -164,7 +169,7 @@ z repozytorium Gh0stOS: **źródło i `.deb` — 0 błędów**. W tym wydaniu:
 ## Budowanie od zera
 
 ```sh
-make test          # testy (215 assertionów)
+make test          # testy (223 assertionów)
 pip install ziglang
 make zig           # statyczna binarka aarch64-linux-musl (bez rozszerzeń krypto!)
 BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh

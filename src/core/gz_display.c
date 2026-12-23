@@ -173,10 +173,37 @@ static void fb_sim(gz_display *d) {
     GZ_WARN("display: brak framebuffera — bufor symulowany 320x170");
 }
 
+/* Drugi framebuffer (wirtualny ekran TV przy HDMI) — wykrywany DYNAMICZNIE
+ * z sysfs class/graphics; ścieżka budowana z nazwy węzła, bez cyfr w kodzie
+ * (kontrakt: nie zakładać fb0/fb1 — numer się zmienia). */
+static int fb_find_external(char *out, size_t n, const char *panel,
+                            const char *sysfs) {
+    char dirp[320];
+    snprintf(dirp, sizeof dirp, "%s/class/graphics", sysfs);
+    DIR *dp = opendir(dirp);
+    if (!dp) return -1;
+    char panelreal[512];
+    if (!realpath(panel, panelreal))
+        snprintf(panelreal, sizeof panelreal, "%s", panel);
+    struct dirent *e;
+    int rc = -1;
+    while ((e = readdir(dp))) {
+        if (strncmp(e->d_name, "fb", 2) != 0) continue;
+        char dev[160];
+        snprintf(dev, sizeof dev, "/dev/%s", e->d_name);
+        char real[512];
+        if (realpath(dev, real) && !strcmp(real, panelreal)) continue;
+        snprintf(out, n, "%s", dev);
+        rc = 0;
+        break;
+    }
+    closedir(dp);
+    return rc;
+}
+
 /* Kontrakt Gh0stOS („The screen"): ścieżka = $LV_LINUX_FBDEV_DEVICE →
- * /dev/fb_lcd; NIE zakładamy fb0/fb1 — na TV driver podstawia wirtualny
- * ekran pod tym samym env. prefer (auto|panel|hdmi) steruje tylko tym,
- * czy przy podłączonym HDMI szukamy większego ekranu wirtualnego. */
+ * /dev/fb_lcd; na TV driver podstawia wirtualny ekran — przy HDMI
+ * dokładamy drugi fb wykryty w sysfs, jeśli jest większy od panelu. */
 int gz_display_open_fb(gz_display *d) {
     fb_detach(d);
     const char *env = getenv("LV_LINUX_FBDEV_DEVICE");
@@ -189,9 +216,34 @@ int gz_display_open_fb(gz_display *d) {
         fb_sim(d);
         return 0;
     }
-    /* wirtualny ekran TV przy HDMI: większy niż panel → traktuj jako HDMI */
-    d->on_external = d->hdmi_connected &&
-                     (d->fb_w > 480 || d->fb_h > 270);
+    d->on_external = 0;
+    int panel_w = d->fb_w, panel_h = d->fb_h;
+    if (!d->hdmi_connected || !strcmp(d->prefer, "panel")) return 0;
+
+    char ext[160];
+    if (fb_find_external(ext, sizeof ext, path, d->sysfs) != 0) {
+        GZ_INFO("display: HDMI podłączony, brak drugiego fb — zostaję na panelu");
+        return 0;
+    }
+    int fd = open(ext, O_RDWR);
+    if (fd < 0) {
+        GZ_INFO("display: %s nie otwiera się — zostaję na panelu", ext);
+        return 0;
+    }
+    struct fb_var_screeninfo v;
+    int bigger = ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 &&
+                 (int)v.xres > panel_w && (int)v.yres > panel_h;
+    close(fd);
+    if (!bigger) {
+        GZ_INFO("display: %s nie jest większy od panelu — zostaję na panelu", ext);
+        return 0;
+    }
+    fb_detach(d);
+    if (fb_attach(d, ext, 1) != 0) {
+        fb_attach(d, path, 0);          /* wracamy do panelu */
+        return 0;
+    }
+    GZ_INFO("display: HDMI — obraz na %s (%dx%d)", ext, d->fb_w, d->fb_h);
     return 0;
 }
 

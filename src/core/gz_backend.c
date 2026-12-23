@@ -366,13 +366,25 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     gz_buf_puts(&b, "input_autodetect_enable = \"false\"\n");
     gz_buf_puts(&b, "config_save_on_exit = \"false\"\n");
     gz_buf_puts(&b, "history_list_enable = \"false\"\n");
-    /* keybindy per gra: input_player1_<btn> = "<klawisz>" */
-    if (game_path && game_path[0]) {
-        for (int i = 0; GZ_KB_BUTTONS[i]; i++) {
-            char k[32];
-            if (gz_keybinds_get(game_path, GZ_KB_BUTTONS[i], k, sizeof k) == 0)
-                gz_buf_printf(&b, "input_player1_%s = \"%s\"\n",
-                              GZ_KB_BUTTONS[i], k);
+    /* Klawiatura BEZ Fn (żądanie: w grach nic nie wymaga Fn — trzymanie
+     * Fn psuje pozostałe klawisze). Kierunki na legendach F/X/Z/C,
+     * A=Space, B=Shift (X/Z zajęte przez kierunki); reszta jak RetroArch.
+     * Nadpisania per gra (keybinds.json) wygrywają — jedna linia na
+     * przycisk, bez duplikatów. */
+    {
+        static const struct { const char *btn, *base; } kb[] = {
+            { "up", "f" }, { "down", "x" }, { "left", "z" }, { "right", "c" },
+            { "a", "space" }, { "b", "shift" },
+            { "y", "a" }, { "x", "s" }, { "l", "q" }, { "r", "w" },
+            { "start", "enter" }, { "select", "rshift" },
+        };
+        for (size_t i = 0; i < sizeof kb / sizeof *kb; i++) {
+            char ov[32];
+            const char *use = kb[i].base;
+            if (game_path && game_path[0] &&
+                gz_keybinds_get(game_path, kb[i].btn, ov, sizeof ov) == 0)
+                use = ov;
+            gz_buf_printf(&b, "input_player1_%s = \"%s\"\n", kb[i].btn, use);
         }
     }
     char *text = gz_buf_detach(&b);

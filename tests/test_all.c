@@ -388,6 +388,11 @@ static void test_display(void) {
     CHECK(!strcmp(d.prefer, "hdmi"), "prefer=hdmi");
     gz_display_set_prefer(&d, NULL);
     CHECK(!strcmp(d.prefer, "auto"), "prefer default auto");
+    /* open_fb: panel niedostępny + HDMI → symulacja bez crasha
+     * (discovery drugiego fb uruchamia się tylko po udanym panelu) */
+    setenv("LV_LINUX_FBDEV_DEVICE", "/nonexistent-gz-fb", 1);
+    CHECK(gz_display_open_fb(&d) == 0 && d.is_sim, "open_fb → sim przy braku fb");
+    unsetenv("LV_LINUX_FBDEV_DEVICE");
     CHECK(gz_display_apply_resolution(&d, "auto") == 0, "auto = no-op");
     CHECK(gz_display_apply_resolution(&d, "640x480") != 0, "brak fb → odmowa");
     CHECK(gz_display_apply_resolution(&d, "bogus") != 0, "bogus → -1");
@@ -564,6 +569,15 @@ static void test_backend(void) {
         CHECK(strstr(actxt, "audio_sync") != NULL, "audio_sync wymuszony");
         CHECK(strstr(actxt, "input_player1_a = \"k\"") != NULL,
               "keybind per gra w append.cfg");
+        CHECK(strstr(actxt, "input_player1_up = \"f\"") != NULL,
+              "kierunki bez Fn: up=f");
+        CHECK(strstr(actxt, "input_player1_down = \"x\"") != NULL,
+              "kierunki bez Fn: down=x");
+        CHECK(strstr(actxt, "input_player1_right = \"c\"") != NULL,
+              "kierunki bez Fn: right=c");
+        CHECK(strstr(actxt, "input_player1_b = \"shift\"") != NULL, "b=shift");
+        CHECK(strstr(actxt, "input_player1_a = \"space\"") == NULL,
+              "nadpisane a zdejmuje globalny space (bez duplikatu)");
         free(actxt);
     }
     gz_strlist_free(&argv);
@@ -583,6 +597,10 @@ static void test_backend(void) {
     CHECK(gz_ra_key_name(KEY_SPACE) && !strcmp(gz_ra_key_name(KEY_SPACE), "space"),
           "ra: space");
     CHECK(gz_ra_key_name(KEY_1) == NULL, "ra: cyfra poza listą nazw");
+    CHECK(gz_keybinds_default("up") && !strcmp(gz_keybinds_default("up"), "f"),
+          "domyślne: up=f (bez Fn)");
+    CHECK(gz_keybinds_default("a") && !strcmp(gz_keybinds_default("a"), "space"),
+          "domyślne: a=space");
 
     /* własny backend z JSON */
     char bdir[400];

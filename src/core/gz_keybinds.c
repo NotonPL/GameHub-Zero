@@ -14,11 +14,14 @@ const char *const GZ_KB_BUTTONS[] = {
     "up", "down", "left", "right", NULL
 };
 
-/* Domyślne klawiatury RetroArch (docs.libretro: input_player1_*). */
+/* Domyślne klawiatury GameHub (BEZ Fn — żądanie: w grach nic nie wymaga
+ * klawisza Fn): kierunki na legendach F/X/Z/C, A=Space, B=Shift
+ * (X/Z zajęte przez kierunki). Zgodne z blokiem w gen_retroarch_cfg. */
 static const struct { const char *btn, *def; } KB_DEF[] = {
-    { "a", "x" }, { "b", "z" }, { "y", "a" }, { "x", "s" },
-    { "l", "q" }, { "r", "w" }, { "start", "enter" }, { "select", "rshift" },
-    { "up", "up" }, { "down", "down" }, { "left", "left" }, { "right", "right" },
+    { "up", "f" }, { "down", "x" }, { "left", "z" }, { "right", "c" },
+    { "a", "space" }, { "b", "shift" },
+    { "y", "a" }, { "x", "s" }, { "l", "q" }, { "r", "w" },
+    { "start", "enter" }, { "select", "rshift" },
 };
 
 const char *gz_keybinds_default(const char *btn) {
