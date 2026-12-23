@@ -15,6 +15,7 @@ jobs:
 
       - name: Testy jednostkowe (x86_64)
         run: |
+          set -o pipefail
           if make test 2>&1 | tee test.log; then
             echo "testy OK"
           else
