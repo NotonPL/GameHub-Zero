@@ -140,13 +140,12 @@ static void draw_statusbar(gz_app *a, const char *title, const char *hints) {
     else
         snprintf(tbuf, sizeof tbuf, "%s", title);
     gz_draw_text(c, 4, 2, tbuf, C_ACC, sc);
-    /* status po prawej: HDMI / RAM */
-    gz_perf_sample ps;
-    gz_perf_read(&ps);
+    /* status po prawej: HDMI / RAM (cache — zero /proc na klatkę) */
+    const gz_perf_sample *ps = gz_perf_cached();
     char right[64];
     snprintf(right, sizeof right, "%s %ldMB",
              a->disp.hdmi_connected ? "HDMI" : "LCD",
-             ps.mem_avail_kb > 0 ? ps.mem_avail_kb / 1024 : 0);
+             ps->mem_avail_kb > 0 ? ps->mem_avail_kb / 1024 : 0);
     int rw = gz_text_width(right, sc);
     gz_draw_text(c, c->w - rw - 4, 2, right, C_DIM, sc);
     /* pasek akcji */
@@ -674,11 +673,10 @@ static void draw_session(gz_app *a) {
     gz_draw_text(c, 6, y, l1, C_FG, sc);
     y += rh;
 
-    gz_perf_sample ps;
-    gz_perf_read(&ps);
+    const gz_perf_sample *ps = gz_perf_cached();
     char l2[128];
     snprintf(l2, sizeof l2, T("RAM free: %ld MB   CPU: %.0f%%", "RAM wolne: %ld MB   CPU: %.0f%%"),
-             ps.mem_avail_kb / 1024, ps.cpu_percent);
+             ps->mem_avail_kb / 1024, ps->cpu_percent);
     gz_draw_text_clip(c, 6, y, c->w - 12, l2, C_DIM, sc);
     y += rh;
     snprintf(l2, sizeof l2, T("Screen: %s", "Ekran: %s"), gz_display_state_name(&a->disp));
@@ -971,8 +969,7 @@ static void draw_system(gz_app *a) {
 
     struct utsname un;
     uname(&un);
-    gz_perf_sample ps;
-    gz_perf_read(&ps);
+    const gz_perf_sample *ps = gz_perf_cached();
 
     long free_mb = -1;
     struct statvfs sv;
@@ -1012,15 +1009,23 @@ static void draw_system(gz_app *a) {
     char b_cpu[96], b_mem[96], b_up[96], b_st[96], b_g[96], b_os[96];
     snprintf(b_cpu, sizeof b_cpu, "CPU: %s", cpu);
     snprintf(b_mem, sizeof b_mem, T("RAM: %ld / %ld MB free", "RAM: %ld / %ld MB wolnych"),
-             ps.mem_avail_kb / 1024, ps.mem_total_kb / 1024);
-    snprintf(b_up, sizeof b_up, "Uptime: %lds   Load: %.2f", ps.uptime_s, ps.cpu_1m);
+             ps->mem_avail_kb / 1024, ps->mem_total_kb / 1024);
+    snprintf(b_up, sizeof b_up, "Uptime: %lds   Load: %.2f", ps->uptime_s, ps->cpu_1m);
     snprintf(b_st, sizeof b_st, T("Disk ~/Games: %ld MB free", "Dysk ~/Games: %ld MB wolnych"), free_mb);
     snprintf(b_g, sizeof b_g, T("Games: %d (favorites %d, missing %d, scan %lld)", "Gry: %d (ulubione %d, brakujące %d, skan %lld)"),
              st.total, st.favorites, st.missing, (long long)st.last_scan);
     snprintf(b_os, sizeof b_os, "OS: %s %s %s", un.sysname, un.release, un.machine);
+    char b_lch[96], b_pwr[96];
+    snprintf(b_lch, sizeof b_lch,
+             T("Launcher: CPU %.1f%%  RSS %ld MB (peak %ld MB)",
+               "Launcher: CPU %.1f%%  RSS %ld MB (szczyt %ld MB)"),
+             gz_perf_self_cpu_pct(), gz_perf_self_rss_kb() / 1024,
+             gz_perf_self_peak_kb() / 1024);
+    snprintf(b_pwr, sizeof b_pwr,
+             T("Power: n/a (OS exposes no sensors)", "Zasilanie: n/a (OS bez czujników)"));
     lines[1] = b_cpu; lines[2] = b_mem; lines[3] = b_up;
     lines[4] = b_st; lines[5] = b_g; lines[6] = b_os;
-    lines[7] = NULL;
+    lines[7] = b_lch; lines[8] = b_pwr;
 
     for (int i = 0; lines[i]; i++) {
         gz_draw_text_clip(c, 6, y, c->w - 12, lines[i],
@@ -1805,10 +1810,9 @@ void gz_app_tick(gz_app *a) {
     /* perf co 1 s */
     if (now - a->last_perf_s >= 1) {
         a->last_perf_s = (long)now;
-        gz_perf_sample ps;
-        gz_perf_read(&ps);
-        gz_perf_hist_push(ps.cpu_percent);
-        a->last_cpu = ps.cpu_percent;
+        gz_perf_refresh();   /* cache1/s: system + CPU/RSS launchera */
+        gz_perf_hist_push(gz_perf_cached()->cpu_percent);
+        a->last_cpu = gz_perf_cached()->cpu_percent;
         a->need_redraw = 1;
     }
 }

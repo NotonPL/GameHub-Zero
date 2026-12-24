@@ -13,6 +13,16 @@ typedef struct {
 /* Jednorazowy odczyt /proc (bez demonów). cpu_percent wymaga dwóch wywołań. */
 int gz_perf_read(gz_perf_sample *out);
 
+/* Warstwa cache (Fala 7): odświeżana najwyżej1×/s z ticka;
+ * rysowania czytają TYLKO cache — zero odczytów /proc na klatkę. */
+void gz_perf_refresh(void);            /* wymuś odświeżenie cache */
+const gz_perf_sample *gz_perf_cached(void);  /* ostatni cache (tick odświeża) */
+
+/* Statystyki SAMEGO launchera (CPU% oknem1 s, RSS, szczyt RSS z VmHWM). */
+double gz_perf_self_cpu_pct(void);
+long   gz_perf_self_rss_kb(void);
+long   gz_perf_self_peak_kb(void);
+
 /* Prosty bufor historii do wykresu w UI (kolejka 60 próbek CPU%). */
 void  gz_perf_hist_push(double cpu);
 int   gz_perf_hist_len(void);

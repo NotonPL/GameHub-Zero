@@ -15,6 +15,7 @@
 #include "../src/core/gz_runner.h"
 #include "../src/core/gz_watch.h"
 #include "../src/core/gz_i18n.h"
+#include "../src/core/gz_perf.h"
 #include "../src/ui/gz_render.h"
 #include "../src/ui/gz_font.h"
 #include "../src/ui/gz_ui.h"
@@ -467,6 +468,13 @@ static void test_i18n(void) {
     gz_i18n_games(buf, sizeof buf, 3);
     CHECK(!strcmp(buf, "3 jeux"), "fr:3 jeux");
     gz_i18n_set("en");
+    /* Fala 7: cache perf + statystyki processu */
+    gz_perf_refresh();
+    CHECK(gz_perf_cached() != NULL, "perf cache istnieje");
+    CHECK(gz_perf_cached()->mem_total_kb > 0, "cache meminfo");
+    CHECK(gz_perf_self_rss_kb() > 0, "self RSS >0");
+    CHECK(gz_perf_self_peak_kb() >= gz_perf_self_rss_kb(), "peak >= rss");
+    CHECK(gz_perf_self_cpu_pct() >= 0.0, "self CPU >=0");
 }
 
 /* ---------- biblioteka ---------- */

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include <unistd.h>   /* sysconf(_SC_CLK_TCK) */
 
 #define HIST 60
 static double g_hist[HIST];
@@ -72,6 +73,60 @@ int gz_perf_read(gz_perf_sample *out) {
     }
     return 0;
 }
+
+/* ---------------- cache + statystyki procesu (Fala 7) ---------------- */
+static gz_perf_sample g_cache;
+static double g_self_cpu = 0.0;
+static long g_self_rss_kb = 0, g_self_peak_kb = 0;
+static unsigned long long g_prev_self_jiffies = 0;
+static time_t g_prev_self_t = 0;
+
+static void read_self_stats(void) {
+    FILE *f = fopen("/proc/self/status", "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof line, f)) {
+            if (!strncmp(line, "VmRSS:", 6)) g_self_rss_kb = strtol(line + 6, NULL, 10);
+            else if (!strncmp(line, "VmHWM:", 6)) g_self_peak_kb = strtol(line + 6, NULL, 10);
+        }
+        fclose(f);
+    }
+    FILE *s = fopen("/proc/self/stat", "r");
+    if (s) {
+        char buf[512];
+        if (fgets(buf, sizeof buf, s)) {
+            char *rp = strrchr(buf, ')');   /* comm może zawierać spacje */
+            unsigned long long ut = 0, st = 0;
+            if (rp && sscanf(rp + 2, "%*c %*u %*u %*u %*u %*u %*u %*u %*u %*u "
+                             "%*u %llu %llu", &ut, &st) == 2) {
+                unsigned long long tot = ut + st;
+                time_t now = time(NULL);
+                if (g_prev_self_t > 0 && now > g_prev_self_t) {
+                    long hz = sysconf(_SC_CLK_TCK);
+                    double dt = (double)(now - g_prev_self_t) * (double)hz;
+                    if (dt > 0 && tot >= g_prev_self_jiffies)
+                        g_self_cpu = 100.0 * (double)(tot - g_prev_self_jiffies) / dt;
+                }
+                g_prev_self_jiffies = tot;
+                g_prev_self_t = now;
+            }
+        }
+        fclose(s);
+    }
+}
+
+void gz_perf_refresh(void) {
+    gz_perf_read(&g_cache);
+    read_self_stats();
+}
+
+const gz_perf_sample *gz_perf_cached(void) {
+    return &g_cache;
+}
+
+double gz_perf_self_cpu_pct(void) { return g_self_cpu; }
+long gz_perf_self_rss_kb(void) { return g_self_rss_kb; }
+long gz_perf_self_peak_kb(void) { return g_self_peak_kb; }
 
 void gz_perf_hist_push(double cpu) {
     if (g_hist_len < HIST) {

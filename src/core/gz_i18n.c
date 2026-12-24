@@ -277,6 +277,12 @@ static const struct { const char *en, *es, *fr; } TR[] = {
       "scph5501.bin (facultatif ; PCSX ReARMed fonctionne aussi sans BIOS — HLE)" },
     { "unlimited", "sin límite", "illimité" },
     { "yes", "sí", "oui" },
+    { "Launcher: CPU %.1f%%  RSS %ld MB (peak %ld MB)",
+      "Launcher: CPU %.1f%%  RSS %ld MB (pico %ld MB)",
+      "Launcher : CPU %.1f%%  RSS %ld MB (pic %ld MB)" },
+    { "Power: n/a (OS exposes no sensors)",
+      "Energía: n/a (el OS no expone sensores)",
+      "Alimentation : n/a (l'OS n'expose pas de capteurs)" },
 };
 
 const char *gz_tr(const char *en, const char *pl) {
