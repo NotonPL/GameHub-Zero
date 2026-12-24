@@ -198,11 +198,24 @@ static const struct { int code; const char *name; } RA_KEYS[] = {
     { KEY_APOSTROPHE, "quote" }, { KEY_GRAVE, "tilde" },
     { KEY_COMMA, "comma" }, { KEY_DOT, "period" }, { KEY_SLASH, "slash" },
     { KEY_KPPLUS, "kp_plus" }, { KEY_KPMINUS, "kp_minus" },
-    { KEY_KPDOT, "kp_period" },
-    /* cyfry (główny rząd) — RetroArch zna je po nazwie cyfry */
-    { KEY_1, "1" }, { KEY_2, "2" }, { KEY_3, "3" }, { KEY_4, "4" },
-    { KEY_5, "5" }, { KEY_6, "6" }, { KEY_7, "7" }, { KEY_8, "8" },
-    { KEY_9, "9" }, { KEY_0, "0" },
+    { KEY_KPDOT, "kp_period" }, { KEY_KPEQUAL, "kp_equals" },
+    { KEY_KPASTERISK, "multiply" }, { KEY_KPSLASH, "divide" },
+    /* cyfry główne: RetroArch zna je jako num0..num9 (NIE "0".."9" —
+     * sprawdzone w input_keymaps.c RA; "5" było ignorowane = martwy binding) */
+    { KEY_1, "num1" }, { KEY_2, "num2" }, { KEY_3, "num3" }, { KEY_4, "num4" },
+    { KEY_5, "num5" }, { KEY_6, "num6" }, { KEY_7, "num7" }, { KEY_8, "num8" },
+    { KEY_9, "num9" }, { KEY_0, "num0" },
+    /* klawiatura numeryczna (keypad0..9 = nazwy RA) */
+    { KEY_KP1, "keypad1" }, { KEY_KP2, "keypad2" }, { KEY_KP3, "keypad3" },
+    { KEY_KP4, "keypad4" }, { KEY_KP5, "keypad5" }, { KEY_KP6, "keypad6" },
+    { KEY_KP7, "keypad7" }, { KEY_KP8, "keypad8" }, { KEY_KP9, "keypad9" },
+    { KEY_KP0, "keypad0" },
+    /* reszta klawiatury (nazwy zweryfikowane w input_keymaps.c RetroArch) */
+    { KEY_SYSRQ, "print_screen" }, { KEY_PAUSE, "pause" },
+    { KEY_MENU, "menu" }, { KEY_102ND, "oem102" },   /* 102nd = klawisz <> na PL/ISO */
+    { KEY_COMPOSE, "compose" },
+    { KEY_MUTE, "mute" }, { KEY_VOLUMEDOWN, "volumedown" },
+    { KEY_VOLUMEUP, "volumeup" }, { KEY_PLAYPAUSE, "play" },
     { 0, NULL }
 };
 

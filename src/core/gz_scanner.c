@@ -162,6 +162,27 @@ static int dir_game_kind(const char *dir, const char *dname) {
     char rel[1024];
     if (gz_dos_launcher(dir, rel, sizeof rel) == 0) return DK_DOS;
 
+    /* Fix (skarga: TEST jako Windows): launcher w PODKATALOGU — np.
+     * SETUP.EXE (PE) na górze + gra GAME/GAME.EXE (MZ). Priorytet zgodnie
+     * z komentarzem: DOS > PE, inaczej setup czynił grę „Windows". */
+    DIR *sd = opendir(dir);
+    if (sd) {
+        struct dirent *se;
+        while ((se = readdir(sd))) {
+            if (se->d_name[0] == '.' || is_container_name(se->d_name)) continue;
+            char sp[2048];
+            snprintf(sp, sizeof sp, "%s/%s", dir, se->d_name);
+            struct stat sst;
+            if (stat(sp, &sst) != 0 || !S_ISDIR(sst.st_mode)) continue;
+            char rel2[1024];
+            if (gz_dos_launcher(sp, rel2, sizeof rel2) == 0) {
+                closedir(sd);
+                return DK_DOS;
+            }
+        }
+        closedir(sd);
+    }
+
     int has_pe = 0;
     DIR *dp = opendir(dir);
     if (dp) {

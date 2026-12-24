@@ -429,9 +429,12 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     gz_buf_puts(&b, "history_list_enable = \"false\"\n");
     /* Klawisze systemowe RA przejmowane przez launcher: H (domyślny
      * reset RA) NIE restartuje gry, Esc NIE zamyka gry w RA —
-     * wyjście = podwójne Esc w launcherze (potwierdzenie). */
-    gz_buf_puts(&b, "input_reset = \"\"\n");
-    gz_buf_puts(&b, "input_exit_emulator = \"\"\n");
+     * wyjście = podwójne Esc w launcherze (potwierdzenie).
+     * Uwaga: pusty "" na urządzeniu NIE resetował domyślnego (stare
+     * wersje RA trzymały H) → wiążemy do martwych klawiszy f13/f14
+     * (brak na klawiaturze = nigdy nie strzelą). */
+    gz_buf_puts(&b, "input_reset = \"f13\"\n");
+    gz_buf_puts(&b, "input_exit_emulator = \"f14\"\n");
     /* Klawiatura BEZ Fn (żądanie: w grach nic nie wymaga Fn — trzymanie
      * Fn psuje pozostałe klawisze). Kierunki na legendach F/X/Z/C,
      * A=Space, B=Shift (X/Z zajęte przez kierunki); reszta jak RetroArch.
@@ -458,8 +461,13 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
         }
     }
     char *text = gz_buf_detach(&b);
-    gz_write_file(out, text, strlen(text));
+    int rc = gz_write_file(out, text, strlen(text));
     free(text);
+    if (rc != 0) {
+        /* brak zapisu = dosbox startowałby bez konfigu → cisza/zjazd */
+        GZ_ERROR("dosbox: nie zapisałem cfg %s", out);
+        out[0] = 0;
+    }
 }
 
 /* Cudzysłowy do shella (unzip przez system()) */
@@ -523,7 +531,14 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
     char dir[768];
     snprintf(dir, sizeof dir, "%s/dosbox", p->config);
     gz_mkdirs(dir, 0755);
-    snprintf(out, outsz, "%s/%s.conf", dir, game_name ? game_name : "game");
+    /* sanitizacja nazwy gry w nazwie pliku (Jak w dos_unpacked_dir) */
+    char safe[256];
+    snprintf(safe, sizeof safe, "%s", game_name ? game_name : "game");
+    for (char *c = safe; *c; c++)
+        if (*c == '/' || *c == '\\' || *c == '"' || *c == ':' || *c == '*' ||
+            *c == '?' || *c == '<' || *c == '>' || *c == '|')
+            *c = '_';
+    snprintf(out, outsz, "%s/%s.conf", dir, safe);
 
     /* C: = katalog gry (folder) albo katalog pliku; cmd = launcher */
     char gdir[2048], cmd[1024];
@@ -732,6 +747,7 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
     if (!strcmp(b->id, "dosbox")) {
         char cfgfile[768];
         gen_dosbox_cfg(game_path, game_name, cfgfile, sizeof cfgfile);
+        if (!cfgfile[0]) return -1;   /* cfg nie powstało — pokaż błąd zamiast ciszy */
         gz_strlist_push(argv, b->resolved);
         gz_strlist_push(argv, "-conf");
         gz_strlist_push(argv, cfgfile);

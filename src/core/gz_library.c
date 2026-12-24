@@ -102,14 +102,21 @@ int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
     /* Przeniesienie gry (ta sama nazwa+platforma, inna ścieżka): stary
      * wpis [missing] PODĄŻA za plikiem (z ulubionymi/notatkami) zamiast
      * zostawać duplikatem; pozostałe niepasujące brakujące = usuwanie. */
+    /* Adopcja: najpierw wiersz o tej samej platformie, potem ANY o tej
+     * samej nazwie — przy zmianie detekcji (dos↔win itd.) przy PRZENIESIENIU
+     * pliku stary wiersz nie był adoptowany → zostawał [missing] OBOK nowego
+     * = podwójny wpis ze znaczkiem missing (skarga użytkownika). */
     sqlite3_prepare_v2(lib->db,
-        "UPDATE games SET path=?1, missing=0 "
+        "UPDATE games SET path=?1, platform=?3, missing=0 "
         "WHERE rowid=(SELECT rowid FROM games WHERE missing=1 AND name=?2 "
-        "  AND platform=?3 AND path<>?1 LIMIT 1) "
+        "  AND path<>?1 ORDER BY (platform=?3) DESC LIMIT 1) "
         "  AND NOT EXISTS(SELECT 1 FROM games WHERE path=?1)",
         -1, &mv, NULL);
+    /* Duplikat: ta sama nazwa, inna ścieżka — BEZ warunku platformy
+     * (zmiana platformy przy przenoszeniu sama w sobie nie czyni z gry
+     * innej gry; bez tego skan zostawiał stare braki jako duplikaty). */
     sqlite3_prepare_v2(lib->db,
-        "DELETE FROM games WHERE missing=1 AND name=?2 AND platform=?3 AND path<>?1",
+        "DELETE FROM games WHERE missing=1 AND name=?2 AND path<>?1",
         -1, &dup, NULL);
 
     if (miss) { sqlite3_step(miss); sqlite3_finalize(miss); }

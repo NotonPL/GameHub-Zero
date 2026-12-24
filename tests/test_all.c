@@ -335,8 +335,9 @@ static void test_scanner_gog(void) {
     char cmd[1400];
     snprintf(cmd, sizeof cmd,
              "mkdir -p '%s/Games/Other/Keen' '%s/Games/Other/WinGame' "
-             "'%s/Games/Other/Janosik' '%s/Games/Nintendo/NES'",
-             home, home, home, home);
+             "'%s/Games/Other/Janosik' '%s/Games/Nintendo/NES' "
+             "'%s/Games/Other/NestedDOS/GAME'",
+             home, home, home, home, home);
     CHECK(system(cmd) == 0, "gog dirs");
 
     char p[400];
@@ -356,6 +357,12 @@ static void test_scanner_gog(void) {
     /* katalog Linux: ELF o nazwie katalogu */
     snprintf(p, sizeof p, "%s/Games/Other/Janosik/janosik", home);
     write_fake_elf(p, 0xB7);
+    /* FIX (skarga TEST→Windows): setup PE na górze + gra MZ w podkatalogu
+     * → katalog musi być DOS (priorytet DOS > PE) */
+    snprintf(p, sizeof p, "%s/Games/Other/NestedDOS/SETUP.EXE", home);
+    write_fake_pe(p);
+    snprintf(p, sizeof p, "%s/Games/Other/NestedDOS/GAME/GAME.EXE", home);
+    { FILE *f = fopen(p, "wb"); if (f) { fputs("MZ\x90", f); fclose(f); } }
     /* śmieć w katalogu retro: cover.png NIE jest grą */
     snprintf(p, sizeof p, "%s/Games/Nintendo/NES/cover.png", home);
     { FILE *f = fopen(p, "wb"); if (f) { fputs("PNG", f); fclose(f); } }
@@ -365,7 +372,7 @@ static void test_scanner_gog(void) {
     gz_scan_list sl;
     CHECK(gz_scan(games, &sl) == 0, "gog scan");
     int win_file = 0, dos_dir = 0, win_dir = 0, unins = 0,
-        lnx_dir = 0, cover = 0;
+        lnx_dir = 0, cover = 0, nested_dos = 0;
     for (size_t i = 0; i < sl.len; i++) {
         const gz_scan_item *it = &sl.items[i];
         if (!strcmp(it->platform, "win") && !it->is_dir &&
@@ -378,6 +385,8 @@ static void test_scanner_gog(void) {
         if (!strcmp(it->platform, "linux") && it->is_dir &&
             !strcmp(it->name, "Janosik")) lnx_dir++;
         if (strstr(it->name, "cover")) cover++;
+        if (!strcmp(it->platform, "dos") && it->is_dir &&
+            !strcmp(it->name, "NestedDOS")) nested_dos++;
     }
     CHECK(win_file == 1, "setup_*.exe wykryty jako Windows");
     CHECK(dos_dir == 1, "katalog DOS poza /DOS/ wykryty");
@@ -385,6 +394,7 @@ static void test_scanner_gog(void) {
     CHECK(!unins, "unins000.exe nie jest osobną grą");
     CHECK(lnx_dir == 1, "katalog Linux (ELF = nazwa katalogu) wykryty");
     CHECK(!cover, "cover.png w NES/ odrzucony");
+    CHECK(nested_dos == 1, "setup PE + gra MZ w podkatalogu = DOS (nie Windows)");
     gz_scan_list_free(&sl);
 
     CHECK(!strcmp(gz_platform_group("win"), "Windows"), "group win");
@@ -581,6 +591,30 @@ static void test_library_dedupe(void) {
     }
     CHECK(a_ok, " A aktywny");
     CHECK(b_missing, " B oznaczony missing");
+    gz_game_list_free(&l);
+
+    /* FIX: przeniesienie ZE ZMIANĄ platformy (dos↔win po poprawce
+     * detekcji) — dawniej: brak adopcji → stary wpis [missing] OBOK
+     * nowego = podwójny wpis ze znaczkiem missing (skarga użytkownika) */
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/Games/TEST1.EXE", "TEST1", "win");
+    CHECK(gz_library_sync(lib, &sl) == 0, "sync TEST1 win");
+    gz_scan_list_free(&sl);
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/Games/DOS/TEST1/TEST1.EXE", "TEST1", "dos");
+    CHECK(gz_library_sync(lib, &sl) == 0, "sync TEST1 dos po przeniesieniu");
+    gz_scan_list_free(&sl);
+    CHECK(gz_library_query(lib, NULL, 0, 0, &l) == 0, "query po zmianie plat");
+    int t1_rows = 0, t1_ok = 0;
+    for (size_t i = 0; i < l.len; i++) {
+        if (strcmp(l.items[i].name, "TEST1")) continue;
+        t1_rows++;
+        if (!strcmp(l.items[i].platform, "dos") && !l.items[i].missing &&
+            strstr(l.items[i].path, "DOS/TEST1"))
+            t1_ok = 1;
+    }
+    CHECK(t1_rows == 1, "po zmianie platformy: DOKŁADNIE1 wpis (bez duplikatu)");
+    CHECK(t1_ok, "wpis = dos, aktywny, nowa ścieżka");
     gz_game_list_free(&l);
     gz_library_close(lib);
 }
@@ -888,6 +922,10 @@ static void test_backend(void) {
               "kierunki bez Fn: up=f");
         CHECK(strstr(actxt, "input_player1_down = \"x\"") != NULL,
               "kierunki bez Fn: down=x");
+        CHECK(strstr(actxt, "input_reset = \"f13\"") != NULL,
+              "reset RA = martwy f13 (H nie resetuje)");
+        CHECK(strstr(actxt, "input_exit_emulator = \"f14\"") != NULL,
+              "exit RA = martwy f14 (Esc nie zamyka w RA)");
         CHECK(strstr(actxt, "input_player1_right = \"c\"") != NULL,
               "kierunki bez Fn: right=c");
         CHECK(strstr(actxt, "input_player1_b = \"shift\"") != NULL, "b=shift");
@@ -940,8 +978,26 @@ static void test_backend(void) {
           "ra: left");
     CHECK(gz_ra_key_name(KEY_SPACE) && !strcmp(gz_ra_key_name(KEY_SPACE), "space"),
           "ra: space");
-    CHECK(gz_ra_key_name(KEY_1) && !strcmp(gz_ra_key_name(KEY_1), "1"),
-          "ra: cyfra 1 w nazwie");
+    CHECK(gz_ra_key_name(KEY_1) && !strcmp(gz_ra_key_name(KEY_1), "num1"),
+          "ra: cyfra 1 = num1 (nazwa RA)");
+    CHECK(gz_ra_key_name(KEY_5) && !strcmp(gz_ra_key_name(KEY_5), "num5"),
+          "ra: cyfra 5 = num5");
+    CHECK(gz_ra_key_name(KEY_KP0) && !strcmp(gz_ra_key_name(KEY_KP0), "keypad0"),
+          "ra: keypad0");
+    CHECK(gz_ra_key_name(KEY_KPENTER) && !strcmp(gz_ra_key_name(KEY_KPENTER), "kp_enter"),
+          "ra: kp_enter");
+    CHECK(gz_ra_key_name(KEY_KPASTERISK) && !strcmp(gz_ra_key_name(KEY_KPASTERISK), "multiply"),
+          "ra: kp * = multiply");
+    CHECK(gz_ra_key_name(KEY_SYSRQ) && !strcmp(gz_ra_key_name(KEY_SYSRQ), "print_screen"),
+          "ra: print_screen");
+    CHECK(gz_ra_key_name(KEY_PAUSE) && !strcmp(gz_ra_key_name(KEY_PAUSE), "pause"),
+          "ra: pause");
+    CHECK(gz_ra_key_name(KEY_102ND) && !strcmp(gz_ra_key_name(KEY_102ND), "oem102"),
+          "ra: <> (ISO/PL) = oem102");
+    CHECK(gz_ra_key_name(KEY_MENU) && !strcmp(gz_ra_key_name(KEY_MENU), "menu"),
+          "ra: menu");
+    CHECK(gz_ra_key_name(KEY_MUTE) && !strcmp(gz_ra_key_name(KEY_MUTE), "mute"),
+          "ra: mute");
     CHECK(gz_keybinds_default("up") && !strcmp(gz_keybinds_default("up"), "f"),
           "domyślne: up=f (bez Fn)");
     CHECK(gz_keybinds_default("a") && !strcmp(gz_keybinds_default("a"), "space"),

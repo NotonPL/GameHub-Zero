@@ -27,7 +27,7 @@ tekst w `LICENSE` w repozytorium).
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# ee33bcc6457b41e8fdeafa78c3e42bb5ab984b7e16392006291c3d0694544286
+# 5543cd4252b8edcaf47a3b651a873dd2d4b29a2153008914c92bdb54cef8a7a6
 ```
 
 **Rdzenie libretro (osobny pakiet):**
