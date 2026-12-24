@@ -18,6 +18,7 @@ static const char *const GAME_SUBDIRS[] = {
     "Sega/MasterSystem", "Sega/GameGear", "Sega/MegaDrive",
     "Sony/PS1", "Sony/PSP",
     "DOS", "ScummVM", "Linux", "Other",
+    "C64", "ZX", "AtariST",
     "BIOS", "Saves", "States", "Screenshots", "Config",
     NULL
 };

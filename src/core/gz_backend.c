@@ -23,10 +23,16 @@
 
 /* RetroArch obsługuje wszystkie platformy libretro naraz (NES…PS1). */
 static const char *PLAT_RETRO[] = { "nes", "snes", "gb", "gbc", "gba",
-                                   "sms", "gg", "md", "ps1", NULL };
+                                   "sms", "gg", "md", "ps1",
+                                   "pce", "a2600", "a7800", "lynx", "ws",
+                                   "ngp", "nds", "psp", NULL };
 static const char *PLAT_DOS[]      = { "dos", NULL };
 static const char *PLAT_SCUMM[]    = { "scummvm", NULL };
 static const char *PLAT_LINUX[]    = { "linux", NULL };
+static const char *PLAT_C64[]      = { "c64", NULL };
+static const char *PLAT_ZX[]       = { "zx", NULL };
+static const char *PLAT_ST[]       = { "atarist", NULL };
+static const char *PLAT_A2600[]    = { "a2600", NULL };
 
 /* Rekomendowane (nie wymagane) pliki BIOS — informacja dla UI, nie blokują startu. */
 const char *gz_recommended_bios(const char *platform) {
@@ -63,6 +69,38 @@ static gz_backend BUILTINS[] = {
         .exe_alt = { "/usr/bin/scummvm", "/usr/local/bin/scummvm", NULL },
         .required_bios = NULL,
         .notes = "Adventure games compatible with ScummVM",
+    },
+    {
+        .id = "vice", .name = "VICE",
+        .platforms = PLAT_C64,
+        .exe = "x64sc",
+        .exe_alt = { "x64", "/usr/bin/x64sc", "/usr/bin/x64", NULL },
+        .required_bios = NULL,
+        .notes = "Commodore 64: D64, D71, D81, G64, PRG, P00",
+    },
+    {
+        .id = "fuse", .name = "Fuse",
+        .platforms = PLAT_ZX,
+        .exe = "fuse",
+        .exe_alt = { "/usr/bin/fuse", "/usr/local/bin/fuse", NULL },
+        .required_bios = NULL,
+        .notes = "ZX Spectrum: Z80, SNA, TAP, TZX, DSK",
+    },
+    {
+        .id = "hatari", .name = "Hatari",
+        .platforms = PLAT_ST,
+        .exe = "hatari",
+        .exe_alt = { "/usr/bin/hatari", "/usr/local/bin/hatari", NULL },
+        .required_bios = NULL,
+        .notes = "Atari ST: ST, STX, MSA, DIM",
+    },
+    {
+        .id = "stella", .name = "Stella",
+        .platforms = PLAT_A2600,
+        .exe = "stella",
+        .exe_alt = { "/usr/bin/stella", "/usr/local/bin/stella", NULL },
+        .required_bios = NULL,
+        .notes = "Atari 2600: obrazy ROM A26",
     },
     {
         .id = "linux", .name = "Native game (Linux ARM64)",
@@ -715,6 +753,12 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
         if (gz_is_elf(target, &mach) && mach != 0xB7)
             return -2;
         gz_strlist_push(argv, target);
+        return 0;
+    }
+    /* proste CLI: emulator <plik> — VICE, Fuse, Hatari, Stella */
+    if (b->exe || b->resolved[0]) {
+        gz_strlist_push(argv, b->resolved[0] ? b->resolved : b->exe);
+        gz_strlist_push(argv, game_path);
         return 0;
     }
     return -1;

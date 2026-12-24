@@ -235,6 +235,31 @@ static void test_scanner(void) {
     CHECK(!strcmp(gz_platform_group("nes"), "Nintendo"), "group nes");
     CHECK(!strcmp(gz_platform_group("scummvm"), "Adventure"), "group scummvm");
     CHECK(!strcmp(gz_platform_display_name("snes"), "SNES"), "display name (skrócona)");
+
+    /* Wave 2: C64/ZX/AtariST (katalogi) + a2600 (rozszerzenie wszędzie) */
+    char cmd2[900];
+    snprintf(cmd2, sizeof cmd2,
+             "mkdir -p '%s/Games/C64' '%s/Games/ZX' '%s/Games/AtariST' "
+             "&& printf DISK > '%s/Games/C64/Party.d64' "
+             "&& printf SNAP > '%s/Games/ZX/Manic.z80' "
+             "&& printf ADISK > '%s/Games/AtariST/StosGame.st' "
+             "&& printf ROM > '%s/Games/Other/Adventure.a26'",
+             home, home, home, home, home, home, home, home);
+    CHECK(system(cmd2) == 0, "fixture2 created");
+    gz_scan_list sl2;
+    CHECK(gz_scan(games, &sl2) == 0, "scan2 ok");
+    int f_c64 = 0, f_zx = 0, f_st = 0, f_a26 = 0;
+    for (size_t i = 0; i < sl2.len; i++) {
+        if (!strcmp(sl2.items[i].platform, "c64")) f_c64++;
+        if (!strcmp(sl2.items[i].platform, "zx")) f_zx++;
+        if (!strcmp(sl2.items[i].platform, "atarist")) f_st++;
+        if (!strcmp(sl2.items[i].platform, "a2600")) f_a26++;
+    }
+    CHECK(f_c64 == 1, "c64 via dir+ext");
+    CHECK(f_zx == 1, "zx via dir+ext");
+    CHECK(f_st == 1, "atarist via dir+ext");
+    CHECK(f_a26 == 1, "a2600 via ext in Other");
+    gz_scan_list_free(&sl2);
 }
 
 /* ---------- skaner Linux/: tylko ELF aarch64 (fix: 'Linux 31') ---------- */
@@ -547,6 +572,21 @@ static void test_config(void) {
     CHECK(gz_config_int(&c2, "performance.fps_limit", 0) == 60, "persisted int");
     CHECK(!strcmp(gz_config_str(&c2, "display.mode", ""), "hdmi"), "persisted str");
     gz_config_free(&c2);
+
+    /* Wave 2: stary config BEZ nowych kluczy dostaje defaulty z merge,
+     * a klucze użytkownika pozostają nietknięte */
+    const char *old_cfg = "{\"ui\":{\"language\":\"pl\"}}";
+    gz_write_file(p, old_cfg, strlen(old_cfg));
+    gz_config c3;
+    CHECK(gz_config_load(&c3, p) == 0, "load old config");
+    CHECK(!strcmp(gz_config_str(&c3, "backends.default.c64", ""), "vice"),
+          "old config gets c64->vice");
+    CHECK(!strcmp(gz_config_str(&c3, "backends.default.zx", ""), "fuse"),
+          "old config gets zx->fuse");
+    CHECK(!strcmp(gz_config_str(&c3, "backends.cores.pce", ""), "mednafen_pce_fast_libretro"),
+          "old config gets pce core");
+    CHECK(!strcmp(gz_config_str(&c3, "ui.language", ""), "pl"), "user key wins over merge");
+    gz_config_free(&c3);
 }
 
 /* ---------- display (mock sysfs) ---------- */
@@ -890,6 +930,26 @@ static void test_backend(void) {
     CHECK(gz_backend_build_argv(bc, "/r.nes", "nes", "r", &cfg, &argv) == 0, "custom argv");
     CHECK(argv.len == 3 && !strcmp(argv.items[1], "-f") && !strcmp(argv.items[2], "/r.nes"),
           "custom argv expanded");
+    gz_strlist_free(&argv);
+
+    /* Wave 2: VICE/Fuse/Hatari/Stella — rejestr, defaulty, argv */
+    CHECK(gz_backend_by_id("vice") != NULL && gz_backend_by_id("fuse") != NULL &&
+          gz_backend_by_id("hatari") != NULL && gz_backend_by_id("stella") != NULL,
+          "new backends registered");
+    CHECK(!strcmp(gz_backend_pick("c64", NULL, &cfg), "vice"), "default c64=vice");
+    CHECK(!strcmp(gz_backend_pick("zx", NULL, &cfg), "fuse"), "default zx=fuse");
+    CHECK(!strcmp(gz_backend_pick("atarist", NULL, &cfg), "hatari"), "default atarist=hatari");
+    CHECK(!strcmp(gz_backend_pick("a2600", NULL, &cfg), "stella"), "default a2600=stella");
+    CHECK(gz_core_for_platform(&cfg, "pce") != NULL &&
+          strstr(gz_core_for_platform(&cfg, "pce"), "pce") != NULL, "core pce mapped");
+    gz_backend *bv = gz_backend_by_id("vice");
+    bv->available = 1;
+    snprintf(bv->resolved, sizeof bv->resolved, "/usr/bin/x64sc");
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bv, "/g/Party.d64", "c64", "Party", &cfg, &argv) == 0,
+          "vice argv");
+    CHECK(argv.len == 2 && !strcmp(argv.items[0], "/usr/bin/x64sc") &&
+          !strcmp(argv.items[1], "/g/Party.d64"), "vice argv content");
     gz_strlist_free(&argv);
 
     gz_config_free(&cfg);

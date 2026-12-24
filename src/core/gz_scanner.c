@@ -26,6 +26,9 @@ static const dir_rule DIR_RULES[] = {
     { "/ScummVM/", "scummvm" },
     { "/Linux/", "linux" },
     { "/DOS/", "dos" },
+    { "/C64/", "c64" },
+    { "/ZX/", "zx" },
+    { "/AtariST/", "atarist" },
     /* UWAGA: /Other/ celowo bez reguły — pliki tam klasyfikowane wyłącznie
      * po rozszerzeniu (nie dodajemy np. notes.txt jako gry). */
     { NULL, NULL }
@@ -44,6 +47,15 @@ static const ext_rule EXT_RULES[] = {
     { ".ws", "ws" }, { ".wsc", "ws" },
     { ".a26", "a2600" }, { ".a78", "a7800" }, { ".lnx", "lynx" },
     { ".scummvm", "scummvm" },
+    /* Commodore 64 */
+    { ".d64", "c64" }, { ".d71", "c64" }, { ".d81", "c64" },
+    { ".g64", "c64" }, { ".prg", "c64" }, { ".p00", "c64" },
+    /* ZX Spectrum */
+    { ".z80", "zx" }, { ".sna", "zx" }, { ".tap", "zx" },
+    { ".tzx", "zx" }, { ".dsk", "zx" },
+    /* Atari ST */
+    { ".st", "atarist" }, { ".stx", "atarist" },
+    { ".msa", "atarist" }, { ".dim", "atarist" },
     { NULL, NULL }
 };
 
@@ -374,6 +386,9 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
                     plat = EXT_RULES[i].platform;
                     break;
                 }
+            /* katalog platformy wygrywa nad rozszerzeniem (np. .dsk
+             * w /AtariST/ to Atari ST, nie ZX Spectrum) */
+            if (hint && plat && strcmp(hint, plat)) plat = hint;
             if (!plat && is_zip(e->d_name)) {
                 if (zip_looks_like_dos(path)) plat = "dos";
             } else if (!plat && !hint) {
