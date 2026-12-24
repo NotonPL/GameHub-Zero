@@ -1,4 +1,5 @@
-# GameHub Zero v0.1.0
+prepared
+ Zero v0.1.0
 
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero (Gh0st OS / APPLaunch).**
 
@@ -18,16 +19,20 @@ tekst w `LICENSE` w repozytorium).
 
 ## Pobranie
 
-**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.66 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
+**Launcher (do wyboru):**
 
-Bezpośredni link do pliku (kopia w tagu `v0.1.0` — stabilny adres).
-Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tree/v0.1.0/releases)
-→ plik → przycisk *Download raw file*.
+**[⬇ gamehub-zero_0.1.0_arm64.deb — ARM64, ~0.66 MB](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)** ·
+[plik w tagu v0.1.0](https://github.com/NotonPL/GameHub-Zero/tree/v0.1.0/releases) ·
+[wydanie z assetami](https://github.com/NotonPL/GameHub-Zero/releases/tag/v0.1.0)
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
 # 8a4281f3c01a28b5ed534fb689c3cdd2bcb129709bf7edfe3bf32e42b67f3e91
 ```
+
+**Rdzenie libretro (osobny pakiet):**
+
+**[⬇ gamehub-zero-cores_0.1.0_arm64.deb — ARM64, ~3.4 MB](https://github.com/NotonPL/GameHub-Zero/releases/download/v0.1.0/gamehub-zero-cores_0.1.0_arm64.deb)**
 
 ## Instalacja na Cardputer Zero
 
