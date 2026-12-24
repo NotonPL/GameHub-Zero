@@ -283,7 +283,7 @@ static const gz_game *detail_game(gz_app *a) {
     return NULL;
 }
 
-#define DETAIL_ROWS 8
+#define DETAIL_ROWS 9
 
 static void detail_action(gz_app *a, int row, int dir); /* fwd */
 static void draw_keybinds(gz_app *a); /* fwd */
@@ -354,6 +354,9 @@ static void draw_detail(gz_app *a) {
                 break;
             case 6:
                 snprintf(line, sizeof line, T("Paths (Enter)", "Ścieżki (Enter)"));
+                break;
+            case 7:
+                snprintf(line, sizeof line, T("Remove from library", "Usuń wpis z biblioteki"));
                 break;
             default:
                 snprintf(line, sizeof line, T("Back", "Wstecz"));
@@ -444,6 +447,31 @@ static void detail_action(gz_app *a, int row, int dir) {
             a->need_redraw = 1;
             break;
         case 7:
+            /* Usunięcie wpisu gry z biblioteki (np. po skasowaniu pliku —
+             * wpis [missing] zaśmiecał listę i nie było jak się go pozbyć).
+             * Plik gry NIE jest usuwany — tylko wpis w bazie. Wymaga
+             * potwierdzenia: pierwszy Enter zapytuje, drugi usuwa. */
+            if (!a->confirm_remove || a->status_ttl_s <= 0) {
+                a->confirm_remove = 1;
+                gz_app_set_status(a, T("Enter again: remove this entry (file stays)",
+                                       "Jeszcze raz Enter: usuń wpis (plik zostaje)"));
+            } else {
+                a->confirm_remove = 0;
+                long id = g->id;
+                char nm[192];
+                snprintf(nm, sizeof nm, "%s", g->name);
+                if (gz_library_delete_id(a->lib, id) == 0) {
+                    a->detail_id = 0;
+                    a->screen = SCR_LIBRARY;
+                    gz_app_load_list(a);
+                    gz_app_set_status(a, T("Removed from library: %s", "Usunięto z biblioteki: %s"), nm);
+                } else {
+                    gz_app_set_status(a, T("Could not remove entry", "Nie udało się usunąć wpisu"));
+                }
+            }
+            a->need_redraw = 1;
+            break;
+        case 8:
             a->screen = SCR_LIBRARY;
             a->need_redraw = 1;
             break;
@@ -1414,39 +1442,57 @@ static void draw_settings(gz_app *a) {
 
 /* ---------------- SYSTEM INFO ---------------- */
 
+/* Pierwsza linia /proc/cpuinfo pasująca do wzorca — ARM ma „model name"
+ * i „Hardware", x86 „model name". NULL gdy nie znaleziono. */
+static void sys_cpu_model(char *out, size_t outsz) {
+    snprintf(out, outsz, "?");
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "Model", 5) || !strncmp(line, "model name", 10) ||
+            !strncmp(line, "Hardware", 8) || !strncmp(line, "Processor", 9)) {
+            char *colon = strchr(line, ':');
+            if (colon) {
+                /* colon+1 (NIE +2: „Model:" bez spacji po dwukropku dawało
+                 * odczyt końcówki bufora — UB; przycinamy spacje ręcznie) */
+                char *v = colon + 1;
+                while (*v == ' ' || *v == '\t') v++;
+                snprintf(out, outsz, "%s", v);
+                char *nl = strchr(out, '\n');
+                if (nl) *nl = 0;
+                gz_trim(out);
+                if (out[0]) break;
+            }
+        }
+    }
+    fclose(f);
+}
+
 static void draw_system(gz_app *a) {
     gz_canvas *c = a->canvas;
+    if (!c) return;
     int sc = font_scale(a);
     int rh = row_h(a);
     draw_statusbar(a, T("System Info", "Informacje systemowe"), T("Esc=Back", "Esc=Wstecz"));
 
     struct utsname un;
-    uname(&un);
+    memset(&un, 0, sizeof un);
+    if (uname(&un) != 0) {
+        /* uname nie dało rady — nie zostawiaj śmieci ze stosu w napisach */
+        snprintf(un.sysname, sizeof un.sysname, "Linux");
+        snprintf(un.release, sizeof un.release, "?");
+        snprintf(un.machine, sizeof un.machine, "?");
+    }
     const gz_perf_sample *ps = gz_perf_cached();
 
     long free_mb = -1;
     struct statvfs sv;
-    if (statvfs(a->paths.games, &sv) == 0)
+    if (a->paths.games[0] && statvfs(a->paths.games, &sv) == 0)
         free_mb = (long)((unsigned long long)sv.f_bavail * sv.f_frsize / (1024 * 1024));
 
-    char cpu[64] = "?";
-    FILE *f = fopen("/proc/cpuinfo", "r");
-    if (f) {
-        char line[256];
-        while (fgets(line, sizeof line, f)) {
-            if (!strncmp(line, "Model", 5) || !strncmp(line, "model name", 10)) {
-                char *colon = strchr(line, ':');
-                if (colon) {
-                    snprintf(cpu, sizeof cpu, "%s", colon + 2);
-                    char *nl = strchr(cpu, '\n');
-                    if (nl) *nl = 0;
-                    gz_trim(cpu);
-                }
-                break;
-            }
-        }
-        fclose(f);
-    }
+    char cpu[64];
+    sys_cpu_model(cpu, sizeof cpu);
 
     gz_lib_stats st;
     memset(&st, 0, sizeof st);
@@ -1460,10 +1506,15 @@ static void draw_system(gz_app *a) {
     lines[1] = lines[2] = lines[3] = lines[4] = lines[5] = lines[6] = lines[7] = NULL;
     lines[8] = NULL;
     char b_cpu[96], b_mem[96], b_up[96], b_st[96], b_g[96], b_os[96];
+    long mem_avail = ps ? ps->mem_avail_kb / 1024 : -1;
+    long mem_total = ps ? ps->mem_total_kb / 1024 : -1;
     snprintf(b_cpu, sizeof b_cpu, "CPU: %s", cpu);
     snprintf(b_mem, sizeof b_mem, T("RAM: %ld / %ld MB free", "RAM: %ld / %ld MB wolnych"),
-             ps->mem_avail_kb / 1024, ps->mem_total_kb / 1024);
-    snprintf(b_up, sizeof b_up, "Uptime: %lds   Load: %.2f", ps->uptime_s, ps->cpu_1m);
+             mem_avail, mem_total);
+    if (ps)
+        snprintf(b_up, sizeof b_up, "Uptime: %lds   Load: %.2f", ps->uptime_s, ps->cpu_1m);
+    else
+        snprintf(b_up, sizeof b_up, "Uptime: ?");
     snprintf(b_st, sizeof b_st, T("Disk ~/Games: %ld MB free", "Dysk ~/Games: %ld MB wolnych"), free_mb);
     snprintf(b_g, sizeof b_g, T("Games: %d (favorites %d, missing %d, scan %lld)", "Gry: %d (ulubione %d, brakujące %d, skan %lld)"),
              st.total, st.favorites, st.missing, (long long)st.last_scan);
@@ -1539,14 +1590,26 @@ void gz_app_draw(gz_app *a) {
 void gz_app_launch(gz_app *a, const gz_game *g) {
     if (!g) return;
     /* Jawny komunikat dla gier Windows (README: „bez backendu — brak
-     * Wine/Box64") zamiast ogólnego „nie ma przypisanego emulatora". */
-    if (g->platform && !strcmp(g->platform, "win")) {
-        gz_app_dialog(a, T("Windows game", "Gra Windows"),
-                      T("%s: Wine/Box64 is not available on this device.",
-                        "%s: brak Wine/Box64 — nie uruchomimy jej na tym urządzeniu."),
-                      g->name);
-        g_dialog_open = 1;
-        return;
+     * Wine/Box64") zamiast ogólnego „nie ma przypisanego emulatora".
+     * WYJĄTEK (bug: „gra DOS nie odpala się"): bywa, że gra DOS została
+     * wykryta jako Windows (np. pliki PE obok niej, stary wpis w bazie) —
+     * zanim odmówimy, sprawdzamy, czy to nie jest jednak gra DOS: plik MZ
+     * albo katalog z launcherem DOS → uruchamiamy przez DOSBox. */
+    const char *plat = g->platform;
+    if (plat && !strcmp(plat, "win")) {
+        int is_dos = gz_dos_launchable(g->path);
+        if (!is_dos) {
+            gz_app_dialog(a, T("Windows game", "Gra Windows"),
+                          T("%s: Wine/Box64 is not available on this device.",
+                            "%s: brak Wine/Box64 — nie uruchomimy jej na tym urządzeniu."),
+                          g->name);
+            g_dialog_open = 1;
+            return;
+        }
+        /* gra DOS w przebraniu Windows → DOSBox (z informacją w statusie) */
+        gz_app_set_status(a, T("DOS game detected — running via DOSBox",
+                               "Wykryto grę DOS — uruchamiam przez DOSBox"));
+        plat = "dos";
     }
     /* Plik gry zniknął (przeniesiona/usunięta) — komunikat zamiast
      * cichego błędu emulatora (kod 127 w logu launch). */
@@ -1557,11 +1620,11 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
         g_dialog_open = 1;
         return;
     }
-    const char *bid = gz_backend_pick(g->platform, g->backend, &a->cfg);
+    const char *bid = gz_backend_pick(plat, g->backend, &a->cfg);
     if (!bid) {
         gz_app_dialog(a, T("No backend", "Brak backendu"),
                       T("Platform %s has no assigned emulator.", "Platforma %s nie ma przypisanego emulatora."),
-                      gz_platform_display_name(g->platform));
+                      gz_platform_display_name(plat));
         g_dialog_open = 1;
         return;
     }
@@ -1587,14 +1650,14 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
     }
     /* RetroArch bez rdzenia nie odpali gry — sprawdź plik *.so teraz */
     if (b->id && !strcmp(b->id, "retroarch")) {
-        const char *core = gz_core_for_platform(&a->cfg, g->platform);
+        const char *core = gz_core_for_platform(&a->cfg, plat);
         if (!core) {
             /* brak mapowania platforma→rdzeń w configu: RA bez -L
              * startowało z menu/czarnym ekranem zamiast jawnego błędu */
             gz_app_dialog(a, T("Missing core", "Brak rdzenia"),
                           T("No core configured: backends.cores.%s",
                             "Brak rdzenia w configu: backends.cores.%s"),
-                          g->platform);
+                          plat);
             g_dialog_open = 1;
             return;
         }
@@ -1632,7 +1695,7 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
         }
     }
 
-    int brc = gz_backend_build_argv(b, g->path, g->platform, g->name, &a->cfg, &argv);
+    int brc = gz_backend_build_argv(b, g->path, plat, g->name, &a->cfg, &argv);
     if (brc == -2) {
         /* ELF innej architektury (np. x86-64 z GOG) — brak emulacji CPU */
         gz_strlist_free(&argv);
@@ -1928,7 +1991,19 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                 }
             }
             else if (act == GZ_ACT_QUIT || act == GZ_ACT_BACK) {
-                a->running = 0;
+                /* Esc na Home zamykał aplikację natychmiast — łatwo
+                 * było przypadkiem wyjść z launchera. Teraz wymaga
+                 * potwierdzenia (2×Esc w oknie statusu), jak w sesji gry. */
+                if (act == GZ_ACT_BACK) {
+                    if (!a->confirm_quit || a->status_ttl_s <= 0) {
+                        a->confirm_quit = 1;
+                        gz_app_set_status(a, T("Esc again to quit", "Jeszcze raz Esc = wyjście"));
+                    } else {
+                        a->running = 0;
+                    }
+                } else {
+                    a->running = 0;   /* jawne QUIT (F10-menu/quit) */
+                }
             } else if (act == GZ_ACT_F10) {
                 if (a->set_sel == 0 || set_is_hdr(a->set_sel)) a->set_sel = 1;
                 a->screen = SCR_SETTINGS;
@@ -1998,7 +2073,9 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                 a->emul_sel++;
             else if (act == GZ_ACT_BACK) { a->screen = SCR_HOME; a->need_redraw = 1; }
             else if (act == GZ_ACT_ENTER) {
-                /* Fala 4: Enter → lokalizacja/konfiguracja emulatora */
+                /* Fala 4: Enter → lokalizacja/konfiguracja emulatora;
+                 * reset kursora akcji (bug: zostawał na ostatnio używanej) */
+                a->emu_info_sel = 0;
                 a->screen = SCR_EMU_INFO;
                 a->need_redraw = 1;
             } else if (act == GZ_ACT_F5) {
@@ -2582,6 +2659,8 @@ void gz_app_tick(gz_app *a) {
         if (a->status_ttl_s == 0) {
             a->status[0] = 0;
             a->confirm_stop = 0;        /* okno2-Esc zamknięte */
+            a->confirm_remove = 0;
+            a->confirm_quit = 0;
             a->need_redraw = 1;
         } else if (!a->session.active) {
             a->need_redraw = 1;

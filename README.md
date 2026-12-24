@@ -92,8 +92,9 @@ Japanese (CJK glyphs are built in, no system fonts needed):
 
 - **Game library** — automatic detection of 20+ platforms from file types and
   folder layout; move or rename a game and the entry follows it, no duplicates.
-  DOS detection looks three levels deep, so GOG-style releases (TES2
-  Daggerfall, Arena) are classified as DOS, not Windows.
+  DOS detection looks four levels deep, so GOG-style releases (TES2
+  Daggerfall, Arena) are classified as DOS, not Windows. Entries whose files
+  are gone can be removed from the library from the game details screen.
 - **Bundled libretro cores** — nestopia, snes9x, snes9x2010 (faster on the
   A53), gambatte, mGBA, Genesis Plus GX and PCSX ReARMed ship inside the
   `.deb`; RetroArch finds them automatically.

@@ -689,8 +689,15 @@ static void dos_unpacked_dir(const char *game_name, char *out, size_t outsz) {
  * „Game launcher not found in this folder." mimo że skaner rozpoznał grę
  * (dir_game_kind schodził poziom niżej). Zwraca ścieżkę względną
  * z '/' (np. "GRA/GRA.EXE"), 0 = znaleziono. */
-static int dos_launcher_rel(const char *dir, char *out, size_t outsz) {
+/* Szuka launchera DOS w katalogu i podkatalogach (do `depth` poziomów w dół).
+ * Wcześniej schodził TYLKO jeden poziom — gry w układzie GOG/typu
+ * Gra/PODKATALOG/PODKATALOG/GRA.EXE kończyły się „Game launcher not found
+ * in this folder." mimo że skaner (find_dos_launcher_deep, 4 poziomy) grę
+ * wykrył — stąd „gra DOS nie odpala się" (np. TES Arena). */
+static int dos_launcher_rel_depth(const char *dir, int depth,
+                                  char *out, size_t outsz) {
     if (gz_dos_launcher(dir, out, outsz) == 0) return 0;
+    if (depth <= 1) return -1;
     DIR *d = opendir(dir);
     if (!d) return -1;
     struct dirent *e;
@@ -701,14 +708,34 @@ static int dos_launcher_rel(const char *dir, char *out, size_t outsz) {
         snprintf(sub, sizeof sub, "%s/%s", dir, e->d_name);
         struct stat st;
         if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        if (gz_strcasecmp(e->d_name, "saves") == 0 ||
+            gz_strcasecmp(e->d_name, "states") == 0 ||
+            gz_strcasecmp(e->d_name, "config") == 0) continue;
         char rel[512];
-        if (gz_dos_launcher(sub, rel, sizeof rel) == 0) {
+        if (dos_launcher_rel_depth(sub, depth - 1, rel, sizeof rel) == 0) {
             snprintf(out, outsz, "%s/%s", e->d_name, rel);
             found = 1;
         }
     }
     closedir(d);
     return found ? 0 : -1;
+}
+
+static int dos_launcher_rel(const char *dir, char *out, size_t outsz) {
+    return dos_launcher_rel_depth(dir, 4, out, outsz);
+}
+
+/* Czy ścieżka to uruchamialna gra DOS (plik MZ albo katalog z launcherem)?
+ * Używane przez UI: gra oznaczona jako "win", która tak naprawdę jest grą
+ * DOS (np. stary wpis w bazie / pliki PE obok), startuje przez DOSBox
+ * zamiast komunikatu „brak Wine/Box64". */
+int gz_dos_launchable(const char *path) {
+    if (!path || !path[0]) return 0;
+    if (gz_is_dir(path)) {
+        char rel[512];
+        return dos_launcher_rel_depth(path, 4, rel, sizeof rel) == 0;
+    }
+    return gz_is_dos_mz(path);
 }
 
 static void gen_dosbox_cfg(const char *game_path, const char *game_name,

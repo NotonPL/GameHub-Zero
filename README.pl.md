@@ -93,8 +93,9 @@ i japońsku (znaki CJK wbudowane, bez fontów systemowych):
 
 - **Biblioteka gier** — automatyczne wykrywanie 20+ platform po typach plików
   i układzie folderów; przeniesiesz albo zmienisz nazwę gry — wpis idzie za
-  nią, bez duplikatów. Wykrywanie DOS-a sięga trzy poziomy w głąb, więc
-  wydania w stylu GOG (TES2 Daggerfall, Arena) to DOS, nie Windows.
+  nią, bez duplikatów. Wykrywanie DOS-a sięga cztery poziomy w głąb, więc
+  wydania w stylu GOG (TES2 Daggerfall, Arena) to DOS, nie Windows. Wpisy po
+  brakujących plikach usuniesz z poziomu detali gry.
 - **Rdzenie libretro w pakiecie** — nestopia, snes9x, snes9x2010 (szybszy na
   A53), gambatte, mGBA, Genesis Plus GX i PCSX ReARMed są w środku `.deb`;
   RetroArch znajduje je sam.

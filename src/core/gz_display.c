@@ -187,9 +187,18 @@ static void fb_sim(gz_display *d) {
     d->on_external = 0;
     d->fb_w = 320;
     d->fb_h = 170;
+    {
+        /* GZ_SIM_SIZE=640x360 — symulacja HDMI (UI w skali 2) w testach */
+        const char *e = getenv("GZ_SIM_SIZE");
+        int w = 0, h = 0;
+        if (e && sscanf(e, "%dx%d", &w, &h) == 2 && w >= 160 && h >= 120) {
+            d->fb_w = w;
+            d->fb_h = h;
+        }
+    }
     d->fb_bpp = 16;
     d->sim_fb = gz_xcalloc((size_t)d->fb_w * d->fb_h, sizeof(uint16_t));
-    GZ_WARN("display: brak framebuffera — bufor symulowany 320x170");
+    GZ_WARN("display: brak framebuffera — bufor symulowany %dx%d", d->fb_w, d->fb_h);
 }
 
 /* Drugi framebuffer (wirtualny ekran TV przy HDMI) — wykrywany DYNAMICZNIE
