@@ -739,7 +739,9 @@ static void draw_inputs(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
     int rh = row_h(a);
-    draw_statusbar(a, T("Controllers", "Kontrolery"), T("Esc=Back  F4=Save keymap", "Esc=Wstecz  F4=Zapisz keymap"));
+    draw_statusbar(a, T("Controllers", "Kontrolery"),
+                   T("Up/Down=Pad  Enter=On/Off  F4=Keymap  Esc=Back",
+                     "↑↓=Pad  Enter=On/Off  F4=Keymap  Esc=Wstecz"));
 
     int y = GZ_FONT_H * sc + 6;
     gz_draw_text_clip(c, 6, y, c->w - 12,
@@ -776,12 +778,40 @@ static void draw_inputs(gz_app *a) {
         gz_draw_text_clip(c, 10, y, c->w - 20, l, C_DIM, sc);
         y += rh;
     }
+    /* pady (Fala 5): do4 szt., Enter = włącz/wyłącz */
+    y += 4;
+    snprintf(l, sizeof l, T("Pads: %d (max %d)", "Pady: %d (maks %d)"),
+             a->input.npad, GZ_MAX_PADS);
+    gz_draw_text(c, 6, y, l, C_FG, sc);
+    y += rh;
+    if (a->input.npad == 0) {
+        gz_draw_text_clip(c, 10, y, c->w - 20,
+                          T("(none — plug USB/BT pad)", "(brak — podłącz pad USB/BT)"),
+                          C_DIM, sc);
+        y += rh;
+    }
+    if (a->pad_sel >= a->input.npad) a->pad_sel = a->input.npad > 0 ? a->input.npad - 1 : 0;
+    for (int i = 0; i < a->input.npad && y + 2 * rh < c->h; i++) {
+        int on = a->input.pads[i].enabled;
+        snprintf(l, sizeof l, "- %s [%s]", a->input.pads[i].devname,
+                 on ? "ON" : "OFF");
+        gz_draw_text_clip(c, 10, y, c->w - 20, l,
+                          i == a->pad_sel ? (on ? C_OK : C_WARN) : C_DIM, sc);
+        y += rh;
+        if (i == a->pad_sel) {
+            snprintf(l, sizeof l, "  %s", a->input.pads[i].devpath);
+            gz_draw_text_clip(c, 10, y, c->w - 20, l, C_DIM, sc);
+            y += rh;
+        }
+    }
     if (y + rh < c->h - (GZ_FONT_H * sc + 6)) {
         gz_draw_text_clip(c, 6, y, c->w - 12,
-                          T("Keymap: ~/Games/Config/keymap.json", "Mapowanie: ~/Games/Config/keymap.json"), C_DIM, sc);
+                          T("Pad: A=Enter B=Esc Start=Menu X=F2 (fav)",
+                            "Pad: A=Enter B=Esc Start=Menu X=F2 (ulubione)"),
+                          C_DIM, sc);
         y += rh;
         gz_draw_text_clip(c, 6, y, c->w - 12,
-                          T("USB/BT gamepads: stage 5", "Pady USB/BT: obsłuzone w ETAP 5"), C_DIM, sc);
+                          T("Keymap: ~/Games/Config/keymap.json", "Mapowanie: ~/Games/Config/keymap.json"), C_DIM, sc);
     }
 }
 
@@ -1416,6 +1446,28 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
 
         case SCR_INPUTS:
             if (act == GZ_ACT_BACK) { a->screen = SCR_HOME; a->need_redraw = 1; }
+            else if (act == GZ_ACT_UP && a->pad_sel > 0) a->pad_sel--;
+            else if (act == GZ_ACT_DOWN && a->pad_sel + 1 < a->input.npad)
+                a->pad_sel++;
+            else if (act == GZ_ACT_ENTER && a->input.npad > 0 &&
+                     a->pad_sel < a->input.npad) {
+                /* per-pad On/Off → input.pads_off (ścieżki wyłączonych) */
+                gz_pad *pd = &a->input.pads[a->pad_sel];
+                char off[512];
+                snprintf(off, sizeof off, "%s",
+                         gz_config_str(&a->cfg, "input.pads_off", ""));
+                if (pd->enabled) {
+                    gz_pads_off_add(off, sizeof off, pd->devpath);
+                    pd->enabled = 0;
+                } else {
+                    gz_pads_off_del(off, sizeof off, pd->devpath);
+                    pd->enabled = 1;
+                }
+                gz_config_set_str(&a->cfg, "input.pads_off", off);
+                gz_config_save(&a->cfg);
+                gz_app_set_status(a, "Pad %d: %s", a->pad_sel + 1,
+                                  pd->enabled ? "ON" : "OFF");
+            }
             else if (act == GZ_ACT_F4) {
                 const char *km = "keymap.json";
                 char path[1024];
@@ -1686,6 +1738,16 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
 
 void gz_app_tick(gz_app *a) {
     time_t now = time(NULL);
+
+    /* pady (Fala 5): hotplug — skan /dev/input co ~5 ticków */
+    if (++a->input.pad_tick >= 5) {
+        a->input.pad_tick = 0;
+        char off[512];
+        snprintf(off, sizeof off, "%s",
+                 gz_config_str(&a->cfg, "input.pads_off", ""));
+        if (gz_input_scan_pads(&a->input, off))
+            a->need_redraw = 1;
+    }
 
     /* splash: auto-start po ~3 s (w symulatorze ticki lecą w pętli wait) */
     if (a->screen == SCR_SPLASH) {

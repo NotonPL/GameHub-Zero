@@ -24,6 +24,16 @@ typedef struct {
 } gz_input_event;
 
 #define GZ_MAX_DEVICES 8
+#define GZ_MAX_PADS 4
+
+/* Wykryty pad (Fala 5): evdev z BTN_SOUTH + EV_ABS, do4 szt., hotplug. */
+typedef struct {
+    int  fd;                 /* -1 = nieotwarty */
+    int  enabled;            /*0 = wyłączony przez użytkownika (input.pads_off) */
+    int  has_hat;            /*1 = ABS_HAT0X obecny (inaczej osie ABS_X/Y) */
+    char devpath[160];
+    char devname[128];
+} gz_pad;
 
 typedef struct {
     int  fd;                       /* otwarty węzeł evdev, -1 = brak */
@@ -36,6 +46,11 @@ typedef struct {
     /* lista wykrytych urządzeń wejściowych (dla UI Controllers) */
     int  ndev;
     char devices[GZ_MAX_DEVICES][2][128]; /* [i][0]=ścieżka, [i][1]=nazwa */
+
+    /* pady (Fala 5) */
+    int   npad;
+    gz_pad pads[GZ_MAX_PADS];
+    int   pad_tick;          /* licznik ticków → hotplug co ~5 s */
 } gz_input;
 
 int  gz_input_init(gz_input *in);                    /* skan + otwarcie klawiatury */
@@ -49,6 +64,17 @@ int  gz_input_fd(const gz_input *in);
 int  gz_input_read(gz_input *in, gz_input_event *out, int max);
 /* Linia skryptu symulacji: "key up", "key enter", "key char:x", "key quit". */
 int  gz_input_sim_line(const char *line, gz_input_event *out);
+
+/* Skan padów: /dev/input/event* z BTN_SOUTH+EV_ABS (max GZ_MAX_PADS).
+ * pads_off = ścieżki rozdzielone ';' wyłączone przez użytkownika.
+ * Zwraca1, gdy lista padów się zmieniła (hotplug → redraw). */
+int  gz_input_scan_pads(gz_input *in, const char *pads_off);
+/* Mapowanie przycisku pada → akcja UI (testowalne). */
+gz_action gz_pad_button_action(int btn);
+/* Lista ścieżek „pads_off” (input.pads_off): has/add/del. */
+int  gz_pads_off_has(const char *list, const char *path);
+int  gz_pads_off_add(char *list, size_t n, const char *path);
+int  gz_pads_off_del(char *list, size_t n, const char *path);
 
 const char *gz_action_name(gz_action a);             /* "up","f5",… */
 gz_action   gz_action_from_name(const char *name);

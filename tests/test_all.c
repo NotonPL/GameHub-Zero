@@ -1393,6 +1393,40 @@ static void test_migrate(void) {
     unsetenv("GAMEHUB_HOME");
 }
 
+/* ---------- Fala 5: pady ---------- */
+static void test_pads(void) {
+    /* mapping przycisków → akcje UI */
+    CHECK(gz_pad_button_action(BTN_SOUTH) == GZ_ACT_ENTER, "pad A = enter");
+    CHECK(gz_pad_button_action(BTN_EAST) == GZ_ACT_BACK, "pad B = back");
+    CHECK(gz_pad_button_action(BTN_START) == GZ_ACT_MENU, "pad Start = menu");
+    CHECK(gz_pad_button_action(BTN_NORTH) == GZ_ACT_F2, "pad X = fav");
+    CHECK(gz_pad_button_action(BTN_TR) == GZ_ACT_F3, "pad R = emulatory");
+    CHECK(gz_pad_button_action(0xdead) == GZ_ACT_NONE, "unknown = none");
+
+    /* lista pads_off (input.pads_off) */
+    char list[512] = "";
+    CHECK(gz_pads_off_has(list, "/dev/input/event5") == 0, "empty list");
+    CHECK(gz_pads_off_add(list, sizeof list, "/dev/input/event5") == 0, "add");
+    CHECK(gz_pads_off_add(list, sizeof list, "/dev/input/event7") == 0, "add2");
+    CHECK(gz_pads_off_add(list, sizeof list, "/dev/input/event5") == 0, "add dup");
+    CHECK(gz_pads_off_has(list, "/dev/input/event5") &&
+          gz_pads_off_has(list, "/dev/input/event7"), "has both");
+    CHECK(strchr(list, ';') != NULL, "separator present");
+    CHECK(gz_pads_off_del(list, sizeof list, "/dev/input/event5") == 0, "del");
+    CHECK(!gz_pads_off_has(list, "/dev/input/event5") &&
+          gz_pads_off_has(list, "/dev/input/event7"), "del keeps other");
+    CHECK(gz_pads_off_del(list, sizeof list, "/dev/input/event7") == 0, "del2");
+    CHECK(list[0] == 0, "list empty after dels");
+
+    /* skan: bez /dev/input (sandbox) →0 padów, bez awarii */
+    gz_input in;
+    CHECK(gz_input_init(&in) == 0, "input init");
+    int changed = gz_input_scan_pads(&in, "");
+    CHECK(changed == 0 || changed == 1, "scan returns flag");
+    CHECK(in.npad == 0, "no pads in sandbox");
+    gz_input_close(&in);
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -1408,6 +1442,7 @@ int main(void) {
     test_migrate();
     test_display();
     test_input();
+    test_pads();
     test_render();
     test_font();
     test_backend();

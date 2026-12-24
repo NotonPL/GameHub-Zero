@@ -62,6 +62,9 @@ typedef struct gz_app {
     /* EMULATORS / DISPLAY / SETTINGS */
     int emul_sel, disp_sel, set_sel;
 
+    /* CONTROLLERS (Fala 5) */
+    int pad_sel;
+
     /* KEYBINDS (per gra) */
     int kb_sel;
     int bind_capture;              /* -1 = brak; inaczej indeks przycisku */

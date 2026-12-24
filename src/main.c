@@ -122,13 +122,23 @@ static int run_live(gz_app *a) {
     long last_tick = now_ms();
 
     while (a->running && !g_sig) {
-        struct pollfd fds[4];
+        struct pollfd fds[10];
         int nfds = 0;
         int idx_in = -1, idx_uev = -1, idx_watch = -1;
+        int idx_pads[GZ_MAX_PADS];
+        int npad_fds = 0;
         if (infd >= 0) {
             fds[nfds].fd = infd;
             fds[nfds].events = POLLIN;
             idx_in = nfds++;
+        }
+        /* pady (Fala 5): poll budzi też na zdarzenia padów */
+        for (int i = 0; i < a->input.npad && nfds < 9; i++) {
+            if (a->input.pads[i].fd >= 0 && a->input.pads[i].enabled) {
+                fds[nfds].fd = a->input.pads[i].fd;
+                fds[nfds].events = POLLIN;
+                idx_pads[npad_fds++] = nfds++;
+            }
         }
         if (uevfd >= 0) {
             fds[nfds].fd = uevfd;
@@ -142,7 +152,10 @@ static int run_live(gz_app *a) {
         }
         int pr = poll(fds, (nfds_t)nfds, 500);
 
-        if (pr > 0 && idx_in >= 0 && (fds[idx_in].revents & POLLIN)) {
+        int in_ready = (pr > 0 && idx_in >= 0 && (fds[idx_in].revents & POLLIN));
+        for (int k = 0; k < npad_fds; k++)
+            if (pr > 0 && (fds[idx_pads[k]].revents & POLLIN)) in_ready = 1;
+        if (in_ready) {
             gz_input_event evs[16];
             int n = gz_input_read(&a->input, evs, 16);
             for (int i = 0; i < n; i++) gz_app_key(a, &evs[i]);

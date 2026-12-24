@@ -128,6 +128,158 @@ static int device_has_keys(const char *path) {
     return has_letters ? 1 : 0;
 }
 
+/* ---------------- pady (Fala 5) ---------------- */
+
+gz_action gz_pad_button_action(int btn) {
+    switch (btn) {
+        case BTN_SOUTH:  return GZ_ACT_ENTER;  /* A = zatwierdź */
+        case BTN_EAST:   return GZ_ACT_BACK;   /* B = wstecz */
+        case BTN_START:  return GZ_ACT_MENU;   /* Start = menu */
+        case BTN_NORTH:  return GZ_ACT_F2;     /* X = ulubione */
+        case BTN_SELECT: return GZ_ACT_F10;    /* Select = ustawienia */
+        case BTN_TL:     return GZ_ACT_F1;
+        case BTN_TR:     return GZ_ACT_F3;     /* R = emulatory (jak F3) */
+        default:         return GZ_ACT_NONE;
+    }
+}
+
+int gz_pads_off_has(const char *list, const char *path) {
+    if (!list || !path || !*path) return 0;
+    const char *p = list;
+    size_t pl = strlen(path);
+    while (*p) {
+        const char *sep = strchr(p, ';');
+        size_t len = sep ? (size_t)(sep - p) : strlen(p);
+        if (len == pl && !strncmp(p, path, pl)) return 1;
+        if (!sep) break;
+        p = sep + 1;
+    }
+    return 0;
+}
+
+int gz_pads_off_add(char *list, size_t n, const char *path) {
+    if (!list || !n || !path || !*path) return -1;
+    if (gz_pads_off_has(list, path)) return 0;
+    size_t len = strlen(list);
+    if (len && list[len - 1] != ';') {
+        if (len + 1 >= n) return -1;
+        list[len++] = ';';
+        list[len] = 0;
+    }
+    if (len + strlen(path) >= n) return -1;
+    strcat(list, path);
+    return 0;
+}
+
+int gz_pads_off_del(char *list, size_t n, const char *path) {
+    if (!list || !n) return -1;
+    if (!path || !*path || !gz_pads_off_has(list, path)) return 0;
+    char out[512];
+    out[0] = 0;
+    const char *p = list;
+    size_t pl = strlen(path);
+    while (*p) {
+        const char *sep = strchr(p, ';');
+        size_t len = sep ? (size_t)(sep - p) : strlen(p);
+        if (!(len == pl && !strncmp(p, path, pl))) {
+            if (out[0]) strncat(out, ";", sizeof out - strlen(out) - 1);
+            strncat(out, p, len < sizeof out - strlen(out) - 1
+                               ? len : sizeof out - strlen(out) - 1);
+        }
+        if (!sep) break;
+        p = sep + 1;
+    }
+    snprintf(list, n, "%s", out);
+    return 0;
+}
+
+/* Czy event* to pad? EV_KEY z BTN_SOUTH + EV_ABS (hat lub osie). */
+static int device_is_pad(const char *path, char *name_out, size_t nsz,
+                         int *has_hat) {
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return 0;
+    unsigned long evbit[2] = {0};
+    if (ioctl(fd, EVIOCGBIT(0, sizeof evbit), evbit) != 0) { close(fd); return 0; }
+    if (!(evbit[0] & (1UL << EV_KEY)) || !(evbit[0] & (1UL << EV_ABS))) {
+        close(fd); return 0;
+    }
+    unsigned long keybit[(KEY_MAX + 7) / 8 / sizeof(long) + 1] = {0};
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keybit), keybit) == 0) {
+        if (!(keybit[BTN_SOUTH / 8 / sizeof(long)] &
+              (1UL << (BTN_SOUTH % (8 * sizeof(long)))))) { close(fd); return 0; }
+    }
+    unsigned long absbit[(ABS_MAX + 7) / 8 / sizeof(long) + 1] = {0};
+    *has_hat = 0;
+    if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof absbit), absbit) == 0)
+        *has_hat = (absbit[ABS_HAT0X / 8 / sizeof(long)] &
+                    (1UL << (ABS_HAT0X % (8 * sizeof(long))))) != 0;
+    if (name_out && nsz) {
+        char nm[128] = "?";
+        ioctl(fd, EVIOCGNAME(sizeof nm - 1), nm);
+        snprintf(name_out, nsz, "%s", nm);
+    }
+    close(fd);
+    return 1;
+}
+
+int gz_input_scan_pads(gz_input *in, const char *pads_off) {
+    if (!in) return 0;
+    gz_pad fresh[GZ_MAX_PADS];
+    int n = 0;
+    char before[GZ_MAX_PADS][160];
+    int nbefore = in->npad;
+    for (int i = 0; i < nbefore; i++)
+        snprintf(before[i], sizeof before[i], "%s", in->pads[i].devpath);
+
+    DIR *d = opendir("/dev/input");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) && n < GZ_MAX_PADS) {
+            if (!gz_starts_with(e->d_name, "event")) continue;
+            char path[256];
+            snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
+            /* klawiatura głównym urządzeniem — nie padem */
+            if (in->devpath[0] && !strcmp(path, in->devpath)) continue;
+            int hat = 0;
+            if (device_is_pad(path, fresh[n].devname, sizeof fresh[n].devname,
+                              &hat) != 1)
+                continue;
+            /* ten sam path co wcześniej → zachowaj otwarty fd */
+            int fd = -1;
+            for (int i = 0; i < nbefore; i++) {
+                if (!strcmp(in->pads[i].devpath, path)) {
+                    fd = in->pads[i].fd;
+                    in->pads[i].fd = -1; /* oznacz: przeniesiony */
+                    break;
+                }
+            }
+            if (fd < 0)
+                fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0) continue;
+            fresh[n].fd = fd;
+            fresh[n].enabled = !gz_pads_off_has(pads_off, path);
+            fresh[n].has_hat = hat;
+            snprintf(fresh[n].devpath, sizeof fresh[n].devpath, "%s", path);
+            n++;
+        }
+        closedir(d);
+    }
+    /* zamknij pady, których już nie ma */
+    for (int i = 0; i < nbefore; i++)
+        if (in->pads[i].fd >= 0) { close(in->pads[i].fd); in->pads[i].fd = -1; }
+
+    int changed = (n != nbefore);
+    if (!changed)
+        for (int i = 0; i < n; i++)
+            if (strcmp(before[i], fresh[i].devpath)) { changed = 1; break; }
+    memset(in->pads, 0, sizeof in->pads);
+    for (int i = 0; i < n; i++) in->pads[i] = fresh[i];
+    in->npad = n;
+    if (n && !changed) changed = 0;
+    if (changed) GZ_INFO("input: pady = %d (hotplug)", n);
+    return changed;
+}
+
 int gz_input_init(gz_input *in) {
     memset(in, 0, sizeof *in);
     in->fd = -1;
@@ -236,7 +388,7 @@ static int key_to_action(const gz_input *in, int key) {
     return in->map[key];
 }
 
-int gz_input_read(gz_input *in, gz_input_event *out, int max) {
+static int read_kbd(gz_input *in, gz_input_event *out, int max) {
     if (in->fd < 0) return 0;
     struct input_event evs[32];
     ssize_t n = read(in->fd, evs, sizeof evs);
@@ -290,6 +442,46 @@ int gz_input_read(gz_input *in, gz_input_event *out, int max) {
         o->act = act;
         o->pressed = 1;
         o->repeat = repeat;
+    }
+    return got;
+}
+
+int gz_input_read(gz_input *in, gz_input_event *out, int max) {
+    if (!in || !out || max <= 0) return 0;
+    int got = read_kbd(in, out, max);
+    /* pady: read nieblokujące (fd O_NONBLOCK) — poll w main budzi na fd */
+    for (int p = 0; p < in->npad && got < max; p++) {
+        gz_pad *pd = &in->pads[p];
+        if (!pd->enabled || pd->fd < 0) continue;
+        struct input_event evs[32];
+        ssize_t n = read(pd->fd, evs, sizeof evs);
+        if (n <= 0) continue;
+        int cnt = (int)(n / (ssize_t)sizeof(struct input_event));
+        for (int i = 0; i < cnt && got < max; i++) {
+            const struct input_event *e = &evs[i];
+            gz_action act = GZ_ACT_NONE;
+            if (e->type == EV_KEY && e->value == 1)
+                act = gz_pad_button_action(e->code);
+            else if (e->type == EV_ABS) {
+                int v = e->value;
+                if (pd->has_hat) {
+                    if (e->code == ABS_HAT0X && v != 0)
+                        act = v < 0 ? GZ_ACT_LEFT : GZ_ACT_RIGHT;
+                    else if (e->code == ABS_HAT0Y && v != 0)
+                        act = v < 0 ? GZ_ACT_UP : GZ_ACT_DOWN;
+                } else {
+                    if (e->code == ABS_X && (v < -20000 || v > 20000))
+                        act = v < 0 ? GZ_ACT_LEFT : GZ_ACT_RIGHT;
+                    else if (e->code == ABS_Y && (v < -20000 || v > 20000))
+                        act = v < 0 ? GZ_ACT_UP : GZ_ACT_DOWN;
+                }
+            }
+            if (act == GZ_ACT_NONE) continue;
+            gz_input_event *o = &out[got++];
+            memset(o, 0, sizeof *o);
+            o->act = act;
+            o->pressed = 1;
+        }
     }
     return got;
 }
