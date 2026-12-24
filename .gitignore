@@ -15,3 +15,8 @@ vendor/*.tgz
 cores/
 
 sim-frames/
+
+# zależności kompilacji (-MMD -MP)
+*.d
+# lokalne artefakty wydania
+release-assets/

@@ -1,0 +1,163 @@
+<p align="center">
+  <img src="docs/banner.png" alt="GameHub Zero" width="830">
+</p>
+
+<p align="center">
+  <a href="../../actions/workflows/ci.yml"><img src="https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="Licencja: MIT"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/NotonPL/GameHub-Zero" alt="Wydanie"></a>
+  <img src="https://img.shields.io/badge/testy-524%20OK-brightgreen.svg" alt="Testy: 524 OK">
+  <img src="https://img.shields.io/badge/platforma-arm64-blue.svg" alt="Platforma: arm64">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>Polski</b>
+</p>
+
+**GameHub Zero** to launcher gier retro na **M5Stack Cardputer Zero**
+(Gh0st OS). Skanuje folder `~/Games`, rozpoznaje co masz — gry DOS-owe,
+kartridże, przygodówki ScummVM, natywne gry Linuksa — i uruchamia każdą przez
+właściwy emulator. Obsługuje mały panel 320×170 i HDMI z hot-plugiem, do
+czterech padów USB/Bluetooth i mówi w sześciu językach. Launcher to jedna
+binarka w C bez zależności; emulatory działają jako osobne procesy.
+
+## Pobieranie
+
+**[⬇ gamehub-zero_0.2.0_arm64.deb](https://github.com/NotonPL/GameHub-Zero/releases/latest)**
+— jeden plik: launcher **plus 7 dołączonych rdzeni libretro** (NES, SNES,
+GB/GBC, GBA, Master System/Game Gear/Mega Drive, PS1), więc konsolki
+działają od razu. Sumy kontrolne w pliku `SHA256SUMS` przy każdym wydaniu.
+
+## Instalacja
+
+```sh
+sudo apt install ./gamehub-zero_0.2.0_arm64.deb   # launcher + dołączone rdzenie
+sudo apt install retroarch dosbox scummvm          # emulatory z Debiany
+gamehub-zero --check                               # pokaże, co gotowe, czego brakuje
+```
+
+Gry wrzuć do `~/Games/` (struktura tworzy się przy pierwszym uruchomieniu —
+układ opisany niżej), uruchom **GameHub Zero** z menu APPLaunch i graj.
+
+## Aktualizacje
+
+Koniec z ręcznym przegrywaniem plików — gdy tu pojawi się nowa wersja:
+
+```sh
+sudo gamehub-zero --update         # pobiera najnowsze wydanie, weryfikuje sha256, instaluje przez dpkg
+sudo gamehub-zero --update-check   # tylko sprawdza, czy jest coś nowego
+```
+
+To jedyna funkcja sieciowa aplikacji i nigdy nie działa sama z siebie.
+
+## Zrzuty ekranu
+
+| Ekran główny | Biblioteka | Szczegóły gry |
+|---|---|---|
+| ![home](docs/screens/home-pl.png) | ![library](docs/screens/library.png) | ![game](docs/screens/game.png) |
+
+| Emulatory | Ustawienia | Keybindy per gra |
+|---|---|---|
+| ![emulators](docs/screens/emulators.png) | ![settings](docs/screens/settings-pl.png) | ![keybinds](docs/screens/keybinds.png) |
+
+Interfejs dostępny po angielsku, polsku, hiszpańsku, francusku, chińsku
+i japońsku (znaki CJK wbudowane, bez fontów systemowych):
+![zh](docs/screens/home-zh.png)
+
+## Możliwości
+
+- **Biblioteka gier** — automatyczne wykrywanie 20+ platform po typach plików
+  i układzie folderów; przeniesiesz albo zmienisz nazwę gry — wpis idzie za
+  nią, bez duplikatów. Wykrywanie DOS-a sięga trzy poziomy w głąb, więc
+  wydania w stylu GOG (TES2 Daggerfall, Arena) to DOS, nie Windows.
+- **Rdzenie libretro w pakiecie** — nestopia, snes9x, snes9x2010 (szybszy na
+  A53), gambatte, mGBA, Genesis Plus GX i PCSX ReARMed są w środku `.deb`;
+  RetroArch znajduje je sam.
+- **HDMI** — wykrywanie hot-plug, przełączanie rozdzielczości, pełny ekran
+  z ramką albo wygaszenie panelu podczas gry na TV.
+- **Kontrolery** — do czterech padów USB/Bluetooth z hot-plugiem; mapowanie
+  przycisków per pad (A/B/X/Y/L/R/Select/Start → dowolna akcja UI) zapisywane
+  po nazwie urządzenia — przeżywa przełączenie portu.
+- **Keybindy per gra** — wszystkie 24 akcje RetroPada (z gałkami) na dowolny
+  klawisz, osobno dla każdej gry, z wyszukiwarką na żywo (`/`).
+- **Porządek w zapisach** — każda gra ma własne `saves/`, `states/`
+  i `config/`; config RetroArch zapisywany per gra, a ręczna edycja wygrywa
+  z generowaną.
+- **Edytowalność** — wbudowana przeglądarka plików i edytor tekstu: Enter na
+  emulatorze otwiera jego lokalizację i edytuje config (F2 zapisuje),
+  przeglądarka backupów w Ustawieniach, wszystko jako zwykłe pliki.
+- **Sześć języków** — EN/PL/ES/FR/ZH/JA, przełączane w Ustawieniach.
+- **Uczciwa diagnostyka** — `gamehub-zero --check` mówi dokładnie, czego
+  brakuje (emulator, rdzeń, BIOS) i jak to doinstalować; `--bench` mierzy
+  czasy skanu/renderów oraz CPU/RSS launchera na urządzeniu.
+- **Gry natywne** — binarki i foldery Linux aarch64 też są grami.
+
+## Obsługiwane platformy
+
+| Platformy | Na czym działa | Instalujesz |
+|---|---|---|
+| NES, SNES, GB, GBC, GBA, N64, SMS, GG, Mega Drive, PS1, Amiga | RetroArch + dołączone rdzenie | `retroarch` |
+| DOS (pliki, foldery, `.zip`) | DOSBox / DOSBox Staging / DOSBox-X | `dosbox` |
+| Przygodówki | ScummVM (szukany w PATH, `/usr/games`, snap, flatpak, `~/.local/bin`) | `scummvm` |
+| Linux aarch64 | sama gra | — |
+| Windows `.exe` | widoczne w bibliotece, start z jasnym komunikatem (klasa sprzętu bez Wine/Box64) | — |
+
+Szczegóły, uwagi per platforma i polityka BIOS-ów: [docs/emulators.md](docs/emulators.md).
+
+## Struktura repozytorium
+
+```
+src/core/        silnik: skaner, biblioteka, config, backendy, wejście, i18n, aktualizacja
+src/ui/          interfejs: ekrany, renderer, wbudowane fonty (z podzbiorem CJK), splash
+src/main.c       punkt wejścia: --sim, --check, --bench, --update
+tests/           524 asercje jednostkowe (make test)
+scripts/         budowanie i wydania (pakiet .deb, budowa rdzeni, generator fontu CJK, symulator)
+docs/            przewodnik emulatorów, architektura, audyt, lista platform, zrzuty
+packaging/       wpis .desktop i ikona dla APPLaunch
+vendor/          amalgamacja SQLite, font8x8 — statyczne zasoby repo, zero twardych zależności
+DEBIAN/          plik control pakietu .deb
+```
+
+## Układ na urządzeniu
+
+```
+~/Games/
+├── Nintendo/{NES,SNES,GameBoy,GameBoyColor,GameBoyAdvance,NintendoDS,N64}/
+├── Sega/{MasterSystem,GameGear,MegaDrive}/
+├── Sony/{PS1,PSP}/
+├── Amiga/  DOS/<NazwaGry>/  ScummVM/  Linux/  Other/
+├── BIOS/                    # tylko wykrywanie — launcher nigdy nie pobiera BIOS-ów
+├── Saves/<platforma>/<gra>/ # plus foldery saves/, states/, config/ każdej gry
+└── Config/                  # config.json, keymap.json, keybinds.json, backupy
+```
+
+## Budowanie ze źródeł
+
+```sh
+make            # build natywny (x86_64 — symulator i testy)
+make test       # testy jednostkowe
+./scripts/run_sim.sh          # symulator UI: klatki bez sprzętu
+make zig        # statyczna binarka aarch64 przez zig (pip install ziglang)
+CROSS=1 ./scripts/build_cores.sh   # budowa dołączanych rdzeni libretro ze źródeł
+CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh   # złożenie .deb
+```
+
+Build to czysty C99 bez bibliotek zewnętrznych — sqlite i fonty są w repo.
+CI uruchamia testy, buduje pakiet arm64 i dołącza go do wydań.
+
+## Dokumentacja
+
+- [docs/emulators.md](docs/emulators.md) — jaki emulator, jakie pliki, zasady BIOS, rozwiązywanie problemów
+- [docs/architecture.md](docs/architecture.md) — moduły, kontrakt backendów, roadmapa
+- [docs/platforms.md](docs/platforms.md) — lista zgodności platform
+- [CHANGELOG.md](CHANGELOG.md) — co się zmieniło między wydaniami
+
+## Licencja
+
+[MIT](LICENSE) — używaj, modyfikuj i dystrybuuj swobodnie, także komercyjnie.
+Dołączone zasoby zachowują własne licencje: SQLite (domena publiczna),
+font8x8 Daniela Heppera (domena publiczna), podzbiór GNU Unifont (OFL 1.1 /
+GPL2+ z wyjątkiem fontowym) oraz rdzenie libretro opisane w
+[docs/emulators.md §12](docs/emulators.md) (GPL-2+, MPL-2.0 i licencje
+niekomercyjne Snes9x / Genesis Plus GX — pakiet jest dystrybuowany
+nieodpłatnie).
