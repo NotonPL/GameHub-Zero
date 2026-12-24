@@ -2,15 +2,23 @@
 
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero (Gh0st OS / APPLaunch).**
 
-Pierwsze wydanie: kompletny frontend (ETAP 1–2 + detekcja backendów ETAP 3)
-z gotowym pakietem `.deb` na architekturę **arm64**.
+Pierwsze wydanie: kompletny frontend (ETAP 1–5) z gotowym pakietem `.deb`
+na architekturę **arm64**.
+
+**Zakres v0.1.0 (fale1–8):** wykrywanie platform/biblioteka/uruchamianie,
+audio/monitor wydajności/aktualizacje, **splash + wyszukiwarka + grupy
+platform + zakładki + klawisze skrótu + Ekwipunek gry**, **pady USB/BT
+(evdev, do4, hotplug, On/Off per pad, mapping A/B/Start/X)**, **języki
+EN/PL/ES/FR** (cykl w Settings; zh/ja odroczone do fontu CJK), **wydajność
+(cache /proc 1/s, CPU/RSS/szczyt launchera, uczciwa linia „Zasilanie: n/a”)**,
+testy **366 OK / 0 FAIL**.
 
 **Licencja: MIT** — otwarta dla wszystkich (używaj, modyfikuj, dystrybuuj;
 tekst w `LICENSE` w repozytorium).
 
 ## Pobranie
 
-**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.65 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
+**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.66 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
 
 Bezpośredni link do pliku (kopia w tagu `v0.1.0` — stabilny adres).
 Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tree/v0.1.0/releases)
@@ -18,7 +26,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# d35d6fed86ac4f6b8a3f04e952b6dec6d279d9be6a6ffe3a1c7853a3cdb7855d
+# 8a4281f3c01a28b5ed534fb689c3cdd2bcb129709bf7edfe3bf32e42b67f3e91
 ```
 
 ## Instalacja na Cardputer Zero

@@ -20,8 +20,10 @@ przebudowy launchera.
 (`setup_*.exe` → kategoria *Windows*), **przeniesienie gry = ten sam wpis**
 (stary wpis [missing] podąża za plikiem — bez duplikatów w All Games).
 
-**Język interfejsu: angielski (domyślnie)**, polski do przełączenia w
-*Settings → Language* (zapis w `config.json → ui.language`).
+**Język interfejsu: angielski (domyślnie)**, polski, hiszpański i francuski
+do przełączenia w *Settings → Language* (cykl EN → PL → ES → FR, zapis w
+`config.json → ui.language`; zh/ja odroczone do czasu fontu CJK — bez
+pudełek zamiast znaków).
 
 **[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.65 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)** ·
 **[Jak dodać emulatory](docs/emulators.md)** ·
@@ -79,7 +81,8 @@ krypto (na RP3A0 inaczej `SIGILL`, patrz `docs/audit.md`).
 
 Aplikacja pojawi się w APPLaunch (wpis `X-Gh0st-Screen=any`; bez
 `X-Gh0st-Permissions` — launcher czyta własną klawiaturę sandboxa, zgoda
-„Direct keyboard" potrzebna będzie dopiero przy ETAP 5 (pady USB/BT)).
+pady USB/BT są obsługiwane przez evdev (do4 urządzeń, hotplug,
+mapping A/B/Start/X → akcje — *Settings → Kontrolery*).
 Bez roota — zgodnie z kontraktem Gh0st i skillami `gh0st-app`.
 
 Wymagane emulatory (osobno, wg audytu `docs/audit.md`):
