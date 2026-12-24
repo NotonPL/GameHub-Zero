@@ -10,9 +10,21 @@ if [ ! -x "$BIN" ]; then
     echo "Najpierw zbuduj: make (x86_64) lub make zig (aarch64 static)"
     exit 1
 fi
-if command -v file >/dev/null 2>&1; then
-  file "$BIN" | grep -q aarch64 || echo "UWAGA: $BIN nie jest binarką aarch64 — pakiet na testy x86_64"
-fi
+# Weryfikacja architektury pythonem (file bywa niedostępne — przez to
+# x86_64 trafił do wydania v0.1.0 i aplikacja nie startowała na arm64).
+python3 - "$BIN" <<'PYCHK'
+import struct, sys
+d = open(sys.argv[1], 'rb').read(20)
+if d[:4] != b'\x7fELF':
+    print("UWAGA: %s nie jest plikiem ELF" % sys.argv[1]); sys.exit(0)
+machine = struct.unpack('<H', d[18:20])[0]   # 183 = aarch64, 62 = x86-64
+names = {183: 'aarch64', 62: 'x86-64', 40: 'arm'}
+arch = names.get(machine, 'machine=%d' % machine)
+if arch != 'aarch64':
+    print("UWAGA: %s to %s — pakiet NIE zadziała na arm64 (Cardputer Zero)!" % (sys.argv[1], arch))
+else:
+    print("architektura OK: aarch64")
+PYCHK
 
 DIST="dist/gamehub-zero_${VER}_${ARCH}"
 rm -rf "$DIST"
