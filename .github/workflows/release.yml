@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Unit tests
+        run: make test
+
+      - name: Cross-build launcher (aarch64 static, zig)
+        run: |
+          pip3 install ziglang
+          make zig
+
+      - name: Verify architecture
+        run: |
+          python3 - <<'PY'
+          import struct
+          d = open('gamehub-zero-aarch64','rb').read(20)
+          assert d[:4] == b'\x7fELF' and struct.unpack_from('<H', d, 18)[0] == 183, "nie AArch64"
+          print("ELF64 AArch64 OK")
+          PY
+
+      - name: Libretro cores (buildbot, fallback: build from source)
+        run: |
+          sudo apt-get install -y unzip cmake || true
+          ./scripts/fetch_cores.sh cores || CROSS=1 ./scripts/build_cores.sh cores
+
+      - name: Build .deb with bundled cores
+        run: |
+          sudo apt-get install -y dpkg-dev
+          CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
+          cd dist && sha256sum *.deb > SHA256SUMS && cat SHA256SUMS
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+             dist/gamehub-zero_*_arm64.deb dist/SHA256SUMS --clobber
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-deb
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS
