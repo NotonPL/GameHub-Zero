@@ -32,7 +32,7 @@ jobs:
           print("ELF64 AArch64 OK")
           PY
 
-      - name: Libretro cores (buildbot, fallback: build from source)
+      - name: Libretro cores (buildbot, fallback - build from source)
         run: |
           sudo apt-get install -y unzip cmake || true
           ./scripts/fetch_cores.sh cores || CROSS=1 ./scripts/build_cores.sh cores
