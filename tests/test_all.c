@@ -445,6 +445,28 @@ static void test_i18n(void) {
     /* aliasy skryptów symulatora (test zgłosił 'fav' bez efektu) */
     CHECK(gz_action_from_name("fav") == GZ_ACT_F2, "alias fav = F2");
     CHECK(gz_action_from_name("favorite") == GZ_ACT_F2, "alias favorite = F2");
+    char buf[64];
+    /* Fala 6: ES/FR przez tabelę keyed po EN; brak wpisu = EN */
+    gz_i18n_set("es");
+    CHECK(!strcmp(gz_tr("Back", "Atrás"), "Atrás"), "es: Back");
+    CHECK(!strcmp(gz_tr("Settings", "Ustawienia"), "Ajustes"), "es: Settings");
+    CHECK(!strcmp(gz_tr("Enter=Select  F10=Settings", "x"),
+                  "Enter=Seleccionar  F10=Ajustes"), "es: hints");
+    CHECK(!strcmp(gz_tr("no-such-string", "x"), "no-such-string"),
+          "es: brak wpisu = EN");
+    gz_i18n_games(buf, sizeof buf, 1);
+    CHECK(!strcmp(buf, "1 juego"), "es:1 juego");
+    gz_i18n_games(buf, sizeof buf, 5);
+    CHECK(!strcmp(buf, "5 juegos"), "es:5 juegos");
+    gz_i18n_set("fr");
+    CHECK(!strcmp(gz_tr("Back", "Atrás"), "Retour"), "fr: Back");
+    CHECK(!strcmp(gz_tr("Controllers", "Kontrolery"), "Manettes"),
+          "fr: Controllers");
+    gz_i18n_games(buf, sizeof buf, 1);
+    CHECK(!strcmp(buf, "1 jeu"), "fr:1 jeu");
+    gz_i18n_games(buf, sizeof buf, 3);
+    CHECK(!strcmp(buf, "3 jeux"), "fr:3 jeux");
+    gz_i18n_set("en");
 }
 
 /* ---------- biblioteka ---------- */

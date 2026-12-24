@@ -883,6 +883,14 @@ static void draw_display(gz_app *a) {
 /* Wiersze-nagłówki (0, 5, 11) nie są akcjami — nawigacja je pomija. */
 static int set_is_hdr(int i) { return i == 0 || i == 5 || i == 11; }
 
+/* Wyświetlana nazwa języka (EN/PL/ES/FR — zh/ja odroczone: brak fontu CJK). */
+static const char *lang_display(const char *code) {
+    if (code && !strcmp(code, "pl")) return "Polski";
+    if (code && !strcmp(code, "es")) return "Español";
+    if (code && !strcmp(code, "fr")) return "Français";
+    return "English";
+}
+
 static void draw_settings(gz_app *a) {
     gz_canvas *c = a->canvas;
     int sc = font_scale(a);
@@ -934,8 +942,7 @@ static void draw_settings(gz_app *a) {
     snprintf(rows[13], sizeof rows[13], T("Save config (Enter)",
                                           "Zapisz config (Enter)"));
     snprintf(rows[14], sizeof rows[14], "%s: %s", T("Language", "Język"),
-             !strcmp(gz_config_str(&a->cfg, "ui.language", "en"), "pl")
-                 ? "Polski" : "English");
+             lang_display(gz_config_str(&a->cfg, "ui.language", "en")));
 
     /* przewijanie pod kursor (15 wierszy > wysokość ekranu) */
     int avail = c->h - (GZ_FONT_H * sc + 6) - y;
@@ -1644,10 +1651,14 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                                                    "Błąd zapisu config"));
                         break;
                     case 14: {
-                        /* język: en ↔ pl, działa natychmiast (zapis przy
-                         * „Save config” jak pozostałe ustawienia) */
+                        /* język: cykl en → pl → es → fr → en (natychmiast;
+                         * zapis przy „Save config” jak reszta ustawień) */
+                        static const char *const LANGS[] = { "en", "pl", "es", "fr" };
                         const char *cur = gz_config_str(&a->cfg, "ui.language", "en");
-                        const char *next = !strcmp(cur, "pl") ? "en" : "pl";
+                        int idx = 0;
+                        for (int i = 0; i < 4; i++)
+                            if (!strcmp(cur, LANGS[i])) { idx = i; break; }
+                        const char *next = LANGS[(idx + 1) % 4];
                         gz_config_set_str(&a->cfg, "ui.language", next);
                         gz_i18n_set(next);
                         break;
