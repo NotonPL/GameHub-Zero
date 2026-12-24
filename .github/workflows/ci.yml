@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Testy jednostkowe (x86_64)
+        run: |
+          set -o pipefail
+          if make test 2>&1 | tee test.log; then
+            echo "testy OK"
+          else
+            grep -E "error:|FAIL " test.log | head -25 | while read -r l; do
+              echo "::error::$l"
+            done
+            echo "::error::make test failed — ostatnie wiersze: $(tail -6 test.log | tr '\n' ' | ')"
+            exit 1
+          fi
+
+      - name: Symulator UI — klatki PNG
+        run: |
+          ./scripts/run_sim.sh || true
+
+      - name: Cross-build aarch64 static (zig, Gh0st OS / Cardputer Zero)
+        run: |
+          pip3 install ziglang
+          make zig
+
+      - name: Weryfikacja architektury
+        run: |
+          python3 - <<'PY'
+          import struct
+          d = open('gamehub-zero-aarch64','rb').read(64)
+          assert d[4] == 2, "nie ELF64"
+          assert struct.unpack_from('<H', d, 18)[0] == 0xB7, "nie AArch64"
+          print("ELF64 AArch64 OK")
+          PY
+          readelf -l gamehub-zero-aarch64 | grep -q INTERP && { echo "nie jest statyczna"; exit 1; } || echo "statyczna OK"
+
+      - name: Rdzenie libretro (buildbot) — do głównego .deb i osobnego
+        run: |
+          sudo apt-get install -y unzip
+          ./scripts/fetch_cores.sh cores
+
+      - name: Pakiet .deb dla APPLaunch (z dołączonymi rdzeniami)
+        run: |
+          sudo apt-get install -y dpkg-dev
+          CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
+          cd dist && sha256sum *.deb > SHA256SUMS && cd ..
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamehub-zero-arm64
+          path: |
+            gamehub-zero-aarch64
+            dist/*.deb
+            dist/SHA256SUMS
+            # główny .deb zawiera rdzenie w /usr/share/gamehub-zero/cores
+
+      - name: Rdzenie libretro (osobny gamehub-zero-cores.deb)
+        run: |
+          ./scripts/make_cores_deb.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamehub-zero-cores-arm64
+          path: dist/gamehub-zero-cores_*.deb
+
+      - name: Rdzenie do release (push tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/gamehub-zero-cores_*.deb --clobber
+            echo "wrzucono gamehub-zero-cores do release $GITHUB_REF_NAME"
+          else
+            echo "brak release dla $GITHUB_REF_NAME — pomijam upload"
+          fi

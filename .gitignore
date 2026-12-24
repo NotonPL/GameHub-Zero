@@ -1,0 +1,22 @@
+# build artifacts
+gamehub-zero
+gamehub-zero-aarch64
+gz_tests
+*.o
+dist/
+sim-frames/
+build/
+# archiwa pobranych zasobów (rozpakowane katalogi w vendor/ zostają)
+vendor/*.tgz
+# logi / lokalne dane
+*.log
+.local/
+# pobrane rdzenie (artefakty fetch_cores.sh)
+cores/
+
+sim-frames/
+
+# zależności kompilacji (-MMD -MP)
+*.d
+# lokalne artefakty wydania
+release-assets/
