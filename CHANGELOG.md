@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.1 — 2026-12-24
+
+### Fixed
+- Installing over the old separate `gamehub-zero-cores` package (0.1.0) no
+  longer fails with a dpkg file-overwrite conflict — the main package
+  declares `Replaces`/`Conflicts` and takes the core files over cleanly,
+  both with `apt install ./…` and plain `dpkg -i`.
+
+### Added
+- README (EN/PL): one-command installation typed directly on the Cardputer
+  (`wget … && sudo apt install ./…`), with an optional sha256-verified
+  variant.
+
+### Changed
+- Releases now also carry a version-independent `gamehub-zero_arm64.deb`
+  asset, so the stable `releases/latest/download/…` links in the README
+  never go stale.
+
 ## 0.2.0 — 2026-12-24
 
 ### Added

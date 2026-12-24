@@ -1,8 +1,10 @@
 Package: gamehub-zero
-Version: 0.2.0
+Version: 0.2.1
 Section: APPLaunch
 Priority: optional
 Architecture: arm64
+Replaces: gamehub-zero-cores
+Conflicts: gamehub-zero-cores
 Maintainer: GameHub Zero project <gamehub-zero@localhost>
 Homepage: https://github.com/NotonPL/GameHub-Zero
 Description: Universal game launcher for M5Stack Cardputer Zero

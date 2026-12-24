@@ -23,18 +23,43 @@ binarka w C bez zależności; emulatory działają jako osobne procesy.
 
 ## Pobieranie
 
-**[⬇ gamehub-zero_0.2.0_arm64.deb](https://github.com/NotonPL/GameHub-Zero/releases/latest)**
+**[⬇ gamehub-zero_arm64.deb](https://github.com/NotonPL/GameHub-Zero/releases/latest)**
 — jeden plik: launcher **plus 7 dołączonych rdzeni libretro** (NES, SNES,
 GB/GBC, GBA, Master System/Game Gear/Mega Drive, PS1), więc konsolki
 działają od razu. Sumy kontrolne w pliku `SHA256SUMS` przy każdym wydaniu.
 
 ## Instalacja
 
+Najszybciej — wpisz to **wprost na Cardputerze**:
+
 ```sh
-sudo apt install ./gamehub-zero_0.2.0_arm64.deb   # launcher + dołączone rdzenie
-sudo apt install retroarch dosbox scummvm          # emulatory z Debiany
-gamehub-zero --check                               # pokaże, co gotowe, czego brakuje
+wget https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb \
+  && sudo apt install ./gamehub-zero_arm64.deb
 ```
+
+<details>
+<summary>Z weryfikacją sumy sha256 (opcjonalnie)</summary>
+
+```sh
+wget https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb \
+     https://github.com/NotonPL/GameHub-Zero/releases/latest/download/SHA256SUMS
+sha256sum -c SHA256SUMS && sudo apt install ./gamehub-zero_arm64.deb
+```
+
+</details>
+
+Nie masz `wget`? Użyj `curl -fLO <adres>`. Wolisz przeglądarkę? Pobierz `.deb`
+z [najnowszego wydania](../../releases/latest) i prześlij na urządzenie.
+Potem:
+
+```sh
+sudo apt install retroarch dosbox scummvm   # emulatory z Debiany
+gamehub-zero --check                        # pokaże, co gotowe, czego brakuje
+```
+
+Aktualizujesz z 0.1.x, gdzie rdzenie były osobnym pakietem
+`gamehub-zero-cores`? Wersja 0.2.1 przejmuje go automatycznie — nic nie
+musisz usuwać ręcznie.
 
 Gry wrzuć do `~/Games/` (struktura tworzy się przy pierwszym uruchomieniu —
 układ opisany niżej), uruchom **GameHub Zero** z menu APPLaunch i graj.
