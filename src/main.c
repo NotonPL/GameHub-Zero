@@ -1,12 +1,14 @@
 /* GameHub Zero — punkt wejścia: inicjalizacja, pętla zdarzeń, tryb --sim. */
 #include "ui/gz_ui.h"
 #include "core/gz_log.h"
+#include "core/gz_perf.h"
 #include "core/gz_scanner.h"
 #include "core/gz_watch.h"
 #include "core/gz_backend.h"
 #include "core/gz_config.h"
 #include "core/gz_i18n.h"
 #include "core/gz_paths.h"
+#include "core/gz_update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +30,10 @@ static void usage(const char *argv0) {
            "  --no-scan     do not scan games at startup\n"
            "  --check       diagnostics: which emulators/cores are installed\n"
            "                (0 = all ready, 1 = something missing)\n"
+           "  --bench       performance self-test: scan/library/render timings\n"
+           "                plus launcher CPU/RSS (power/CPU budget measurement)\n"
+           "  --update      update the app to the latest GitHub release (needs sudo)\n"
+           "  --update-check  only check whether a newer release exists\n"
            "  -v, --version show version\n"
            "  -h, --help    show this help\n"
            "Language: English is the default (Settings -> Language -> Polski).\n",
@@ -224,8 +230,78 @@ static int run_check(void) {
     return missing ? 1 : 0;
 }
 
+/* Tryb --bench (żądanie: pomiar CPU/RSS i wydajności launchera):
+ * mierzy czas skanu ~/Games, synchronizacji biblioteki, N renderów UI
+ * oraz CPU/RSS samego launchera — uruchamiane na docelowym urządzeniu
+ * (Cardputer Zero) daje realne liczby zamiast szacunków. */
+static int run_bench(void) {
+    char home[] = "/tmp/gz-bench-XXXXXX";
+    int own_home = 0;
+    if (!getenv("GAMEHUB_HOME")) {
+        if (mkdtemp(home)) { setenv("GAMEHUB_HOME", home, 1); own_home = 1; }
+    }
+    setenv("LV_LINUX_FBDEV_DEVICE", "/dev/gz-sim-no-fb", 1);
+
+    printf("=== GameHub Zero — bench (CPU/RSS launcher measurement) ===\n");
+    gz_app a;
+    long t0 = now_ms();
+    if (gz_app_init(&a, 1, NULL, 1) != 0) {
+        fprintf(stderr, "bench: init failed\n");
+        return 1;
+    }
+    printf("init:            %ld ms\n", now_ms() - t0);
+
+    /* 1) skan ~/Games (3 przebiegi — jak przy starcie z scan_on_start) */
+    long scan_ms = 0;
+    for (int i = 0; i < 3; i++) {
+        gz_scan_list sl;
+        long t = now_ms();
+        if (gz_scan(a.paths.games, &sl) == 0) {
+            scan_ms += now_ms() - t;
+            gz_library_sync(a.lib, &sl);
+            gz_scan_list_free(&sl);
+        }
+    }
+    printf("scan x3:         %ld ms (avg %.1f ms)\n", scan_ms, scan_ms / 3.0);
+
+    /* 2) render UI: 100 klatek Home (najczęstsza ścieżka rysowania) */
+    a.screen = SCR_HOME;
+    long t = now_ms();
+    for (int i = 0; i < 100; i++) gz_app_draw(&a);
+    printf("draw x100:       %ld ms (avg %.2f ms/klatka, %.0f fps)\n",
+           now_ms() - t, (now_ms() - t) / 100.0,
+           100000.0 / (double)(now_ms() - t > 0 ? now_ms() - t : 1));
+
+    /* 3) próbkowanie /proc: launcher w spoczynku (1 s okno CPU) */
+    gz_perf_refresh();
+    {
+        struct timespec ts = { 1, 0 };
+        nanosleep(&ts, NULL);
+    }
+    gz_perf_refresh();
+    printf("launcher CPU:    %.1f%% (1 s window)\n", gz_perf_self_cpu_pct());
+    printf("launcher RSS:    %ld MB (peak %ld MB)\n",
+           gz_perf_self_rss_kb() / 1024, gz_perf_self_peak_kb() / 1024);
+    const gz_perf_sample *ps = gz_perf_cached();
+    printf("system:          CPU %.0f%%  RAM %ld/%ld MB  load %.2f\n",
+           ps->cpu_percent, ps->mem_avail_kb / 1024, ps->mem_total_kb / 1024,
+           ps->cpu_1m);
+    printf("power note:      no battery/power sensors exposed by this OS —\n"
+           "                measure at USB meter; launcher idle draw cost above\n"
+           "                (rule of thumb on A53@1GHz: ~0.3-0.6 W idle,\n"
+           "                + emulator load dominates — see docs/emulators.md)\n");
+    gz_app_free(&a);
+    if (own_home) {
+        char cmd[600];
+        snprintf(cmd, sizeof cmd, "rm -rf %s", home);
+        if (system(cmd) != 0) { /* sprzątanie niekrytyczne */ }
+        unsetenv("GAMEHUB_HOME");
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    int sim = 0, no_scan = 0, check = 0;
+    int sim = 0, no_scan = 0, check = 0, bench = 0, upd = 0;
     const char *sim_dir = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -236,6 +312,12 @@ int main(int argc, char **argv) {
             no_scan = 1;
         } else if (!strcmp(argv[i], "--check")) {
             check = 1;
+        } else if (!strcmp(argv[i], "--bench")) {
+            bench = 1;
+        } else if (!strcmp(argv[i], "--update")) {
+            upd = 1;
+        } else if (!strcmp(argv[i], "--update-check")) {
+            upd = 2;
         } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {
             printf("gamehub-zero %s\n", GZ_VERSION);
             return 0;
@@ -252,6 +334,8 @@ int main(int argc, char **argv) {
     if (sim && !sim_dir) sim_dir = "sim-frames";
 
     if (check) return run_check();
+    if (bench) return run_bench();
+    if (upd) return gz_update_run(upd == 2 ? 1 : 0) < 0 ? 1 : 0;
 
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);

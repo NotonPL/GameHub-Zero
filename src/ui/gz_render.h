@@ -28,7 +28,15 @@ void gz_vline(gz_canvas *c, int x, int y, int h, uint16_t color);
 /* Normalizacja UTF-8 → ASCII (polskie diakrytyki → litery podstawowe). */
 int gz_normalize_ascii(const char *in, char *out, size_t outsz);
 
-/* Tekst; zwraca szerokość w px. scale=1 lub 2 (podwojenie pikseli). */
+/* Tryb szeroki (zh/ja): czcionka CJK 16×16 — włącza go gz_i18n_set.
+ * Wysokość linii tekstu: 8 px ASCII, 16 px w trybie szerokim. */
+void gz_font_set_wide(int on);
+int  gz_font_wide(void);
+int  gz_font_line_h(int scale);   /* wysokość wiersza tekstu w px */
+
+/* Tekst; zwraca szerokość w px. scale=1 lub 2 (podwojenie pikseli).
+ * Znaki CJK (pismo szerokie) rysowane glifami 16×16; ASCII jak dotąd 8×8
+ * (w trybie szerokim wyśrodkowany pionowo w wierszu 16 px). */
 int gz_draw_text(gz_canvas *c, int x, int y, const char *text,
                  uint16_t color, int scale);
 int gz_text_width(const char *text, int scale);

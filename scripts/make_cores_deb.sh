@@ -35,13 +35,19 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: libretro cores
 
 Files: *
-Comment: Rdzenie libretro pobrane z buildbot.libretro.com
-License: GPL-2+
- Każdy rdzeń (nestopia, snes9x, gambatte, mGBA, Genesis Plus GX,
- PCSX ReArmed) jest rozpowszechniany na licencji GPL-2 lub nowszej
- przez swoich autorów. Źródła: https://github.com/libretro oraz
- strony domowe projektów. GameHub Zero (MIT) nie zawiera kodu
- rdzeni — to niezależne programy dołączone tu agregatem.
+Comment: Rdzenie libretro (buildbot.libretro.com albo scripts/build_cores.sh)
+License: GPL-2+ and other licenses (per core)
+ Rdzenie to niezależne programy dołączone agregatem — zachowują własne
+ licencje:
+ - nestopia: GPL-2+ (https://github.com/libretro/nestopia)
+ - snes9x: Snes9x License — użycie niekomercyjne
+   (https://github.com/libretro/snes9x); snes9x2010: ta sama licencja
+ - gambatte: GPL-2+ (https://github.com/libretro/gambatte-libretro)
+ - mGBA: MPL-2.0 (https://github.com/mgba-emu/mgba)
+ - Genesis Plus GX: licencja niekomercyjna
+   (https://github.com/libretro/Genesis-Plus-GX)
+ - PCSX ReARMed: GPL-2+ (https://github.com/libretro/pcsx_rearmed)
+ Pełne teksty licencji i źródła w powyższych repozytoriach.
 CR
 find "$OUT" -type d -exec chmod 755 {} +
 dpkg-deb --build "$OUT" >/dev/null

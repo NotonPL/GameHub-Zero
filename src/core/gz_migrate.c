@@ -50,11 +50,17 @@ static int make_backup(const gz_paths *p, char *out, size_t outsz) {
 
     time_t ts = time(NULL);
     snprintf(out, outsz, "%s/pre-organize-%lld.tar.gz", backups, (long long)ts);
-    char cmd[2048];
-    /* ISO-8601 data w nazwie (bez spacji — bezpieczne dla shella) */
-    snprintf(cmd, sizeof cmd, "tar -czf '%s' -C '%s'%s 2>/dev/null",
-             out, p->games, list);
-    if (system(cmd) != 0 || !path_exists(out)) {
+    /* tar BEZ powłoki (execvp z listy argv — kontrakt README); wcześniej
+     * system() z cudzysłowami — ścieżka z apostrofem w $HOME psuła backup. */
+    char *av[16];
+    int n = 0;
+    av[n++] = "tar"; av[n++] = "-czf"; av[n++] = out; av[n++] = "-C";
+    av[n++] = (char *)p->games;
+    if (strstr(list, "Config")) av[n++] = "Config";
+    if (strstr(list, "Saves"))  av[n++] = "Saves";
+    if (strstr(list, "States")) av[n++] = "States";
+    av[n] = NULL;
+    if (gz_run_argv(av) != 0 || !path_exists(out)) {
         GZ_ERROR("migrate: kopia zapasowa nie powstała — przerywam");
         out[0] = 0;
         return -1;

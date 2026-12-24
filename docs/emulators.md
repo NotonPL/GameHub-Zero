@@ -46,8 +46,10 @@ wystarczy pole `exe` w `PATH` albo ścieżka absolutna.
 | Sega Game Gear | `Sega/GameGear/` | `.gg` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie |
 | Sega Mega Drive | `Sega/MegaDrive/` | `.md .gen .smd` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie |
 | Sony PS1 | `Sony/PS1/` | `.bin/.cue/.chd/.pbp…` | RetroArch (PCSX ReARmed) | `retroarch` + rdzeń | **nie wymagany** (HLE); opcjonalnie `scph5501.bin` |
-| DOS | `DOS/` | `.exe .com .bat` albo `.zip` (z .exe/.com/.bat w środku) — plik lub katalog gry | DOSBox / DOSBox-Staging | `dosbox` | nie |
-| Przygodowe | `ScummVM/` | katalog z danymi gry + plik `<nazwa>.scummvm` | ScummVM | `scummvm` | nie |
+| Nintendo 64 | `Nintendo/N64/` | `.n64 .z64 .v64` | Mupen64Plus (albo rdzeń libretro `mupen64plus_next`) | `mupen64plus-ui-console` | nie |
+| Amiga | `Amiga/` | `.adf .adz .dms` | FS-UAE (albo rdzeń libretro `puae`) | `fs-uae` | opcjonalnie Kickstart w `BIOS/` |
+| DOS | `DOS/` | `.exe .com .bat` albo `.zip` (z .exe/.com/.bat w środku) — plik lub katalog gry; launcher szukany także **do 3 poziomów w głąb** (wydania GOG w stylu TES2 Daggerfall: `setup.exe` na górze + gra DOS głębiej = nadal DOS, nie Windows) | DOSBox / DOSBox-Staging / DOSBox-X | `dosbox` | nie |
+| Przygodowe | `ScummVM/` | katalog z danymi gry + plik `<nazwa>.scummvm` | ScummVM — wykrywany w PATH, `/usr/games`, snap, flatpak i `~/.local/bin` | `scummvm` | nie |
 | Gry natywne | `Linux/` | ELF aarch64, wykonywalny | — (binarka sama) | — | — |
 
 Rozszerzenia spoza katalogów specjalistycznych trafiają do `Other/`
@@ -55,8 +57,12 @@ Rozszerzenia spoza katalogów specjalistycznych trafiają do `Other/`
 tylko przy rozstrzyganiu konfliktów, np. `.gb` vs `.gbc`).
 
 **Platformy celowo obsłużone jako „brak backendu" (z ostrym komunikatem
-zamiast awarii):** NDS, PSP, PCE, NGP, WS, A26, A7800, Lynx — patrz
-`docs/platforms.md` (ograniczenia hardware'u: 512 MB / Cortex-A53 1 GHz).
+zamiast awarii):** NDS i PSP — patrz `docs/platforms.md` (ograniczenia
+hardware'u: 512 MB / Cortex-A53 1 GHz; PSP „nie wdrażamy", NDS „poza
+zakresem"). Gry tych platform są widoczne w bibliotece, a ich start
+pokazuje jawny komunikat. Pozostałe platformy retro (PCE, NGP, WS,
+A2600, A7800, Lynx) mają backendy: rdzenie libretro w configu (§2)
+albo Stella dla A2600.
 
 ---
 
@@ -124,6 +130,8 @@ Konfiguracja: `~/Games/Config/config.json`, klucz `backends.cores`:
 | gba | `mgba_libretro` |
 | sms, gg, md | `genesis_plus_gx_libretro` |
 | ps1 | `pcsx_rearmed_libretro` |
+| n64 | `mupen64plus_next_libretro` |
+| amiga | `puae_libretro` |
 
 Chcesz inny rdzeń (np. Mesen zamiast Nestopii)? Zmień wartość w configu:
 
@@ -156,7 +164,12 @@ Układ gry — **dwa warianty:**
 ```
 
 Launcher generuje konfigurację DOSBoxa (`[autoexec]` wskazuje katalog gry)
-i odpala grę; zapisy trafiają do `~/Games/Saves/dos/<nazwa gry>/`.
+i odpala grę. **Launcher w podkatalogu działa** (typowy układ
+`Gra/GRA.EXE` — także wewnątrz rozpakowanego zipa): sam znajduje
+`exe/com/bat` poziom niżej i uruchamia `PODKATALOG\GRA.EXE`. Katalog
+zapisów gry jest montowany w DOSBoxie jako **D:** — zapisy trafiają do
+aktywnego katalogu danych gry (per-game `<gra>/saves`, a dla gier sprzed
+migracji: `~/Games/Saves/dos/<nazwa gry>/`).
 Gry z wieloma dyskami/katalogami: trzymaj wszystko w jednym katalogu gry.
 
 ---
@@ -298,3 +311,84 @@ Wszystkie zdarzenia launchera (skany, starty gier, błędy) trafiają do
 Wniosek: oficjalne kanały M5 istnieją, ale dziś nie dostarczają
 emulatorów — trzymamy `scripts/install_emulators.sh` + `apt` z Debiany
 i zgłoszenie naszego `.deb` do repo M5 przygotowujemy w ETAP 8.
+
+
+---
+
+## 9. Lokalizacja i config emulatora z poziomu launchera (12/2026)
+
+Zakładka **Emulatory** → Enter na emulatorze otwiera ekran ze szczegółami
+i menu akcji:
+
+- **Open location (file browser)** — przeglądarka plików startuje w
+  katalogu znalezionej binarki emulatora (albo `~/Games/Config/<id>`,
+  gdy emulatora nie ma) — można przeklikać pliki emulatora i jego configi;
+- **Edit config (text editor)** — wbudowany prosty edytor tekstu (F2=zapisz,
+  Esc=wyjdź, Enter=nowa linia) otwiera właściwy plik: RetroArch →
+  `append.cfg`, ScummVM → `~/.config/scummvm/scummvm.ini` (jeśli istnieje),
+  pozostałe → `~/Games/Config/<id>/<id>.conf` (tworzony z nagłówkiem);
+- **Refresh detection** — ponowne wykrywanie (też klawisz F5).
+
+Własna ścieżka binarki (gdy detekcja zawiedzie, np. instalacja lokalna):
+w `config.json` ustaw `"backends": { "exe": { "scummvm": "/moja/sciezka/scummvm" } }`.
+`--check` przy brakującym emulatorze wypisuje, gdzie szukano
+(PATH, `/usr/games`, `/snap/bin`, flatpak, `~/.local/bin`).
+
+**Pliki per gra** (życzenie: przejrzyście i edytowalnie): każda gra ma
+własny folder — `<gra>/saves/`, `<gra>/states/`, `<gra>/config/`.
+Dla RetroArch launcher zapisuje config uruchomienia do
+`<gra>/config/retroarch.cfg` i **używa go, gdy istnieje** — możesz go
+edytować jak zwykły tekst i twoje ustawienia wygrywają z generowanymi.
+
+## 10. Keybinds: 24 akcje + wyszukiwarka
+
+Ekran *Keybinds (per game)* mapuje **24 akcje** RetroPada — 12 podstawowych
+(A/B/X/Y/L/R/Start/Select/kierunki) + L2/R2/L3/R3 + 8 kierunków gałek
+analogowych (L-up … R-right) — każdą na dowolny klawisz. `/` otwiera
+wyszukiwarkę: wpisz fragment nazwy akcji albo klawisza (np. `l`, `f1`,
+`left`) — lista filtruje się na żywo.
+
+## 11. Pomiar wydajności: `--bench`
+
+`gamehub-zero --bench` mierzy na docelowym urządzeniu: czas init, skanu
+`~/Games` (×3), 100 renderów UI, CPU/RSS launchera (okno 1 s) oraz CPU/RAM
+systemu. OS nie wystawia czujników zasilania — realny pobór prądu zmierzysz
+miernikiem USB; sam launcher rysuje tylko na zdarzeniach (tick 1 Hz),
+a podczas gry UI nie jest renderowane, więc koszt CPU launchera w spoczynku
+jest pomijalny (zmierzone w symulatorze: ~0%, RSS ~3 MB).
+
+
+## 12. Rdzenie dołączone do pakietu aplikacji (12/2026)
+
+Główny pakiet `gamehub-zero_<ver>_arm64.deb` zawiera **7 najpopularniejszych
+rdzeni libretro** w `/usr/share/gamehub-zero/cores/` — launcher przeszukuje
+ten katalog automatycznie (`gz_core_find`), więc po `apt install ./gamehub-zero_*.deb`
+i doinstalowaniu samego RetroArch (`sudo apt install retroarch`) działają od razu:
+
+| Rdzeń | Platformy | Licencja |
+|---|---|---|
+| `nestopia_libretro.so` | NES | GPL-2+ |
+| `snes9x_libretro.so` | SNES | Snes9x License (niekomercyjne) |
+| `snes9x2010_libretro.so` | SNES (szybszy wariant na A53) | Snes9x License (niekomercyjne) |
+| `gambatte_libretro.so` | GB, GBC | GPL-2+ |
+| `mgba_libretro.so` | GBA | MPL-2.0 |
+| `genesis_plus_gx_libretro.so` | SMS, GG, MD | licencja niekomercyjna |
+| `pcsx_rearmed_libretro.so` | PS1 (NEON/aarch64, bez BIOS — HLE) | GPL-2+ |
+
+Kolejność wyszukiwania rdzenia: `GAMEHUB_CORE_DIR` (env) →
+`~/Games/Config/retroarch/cores/` (twoje — **ma pierwszeństwo**) →
+`/usr/lib/*/libretro` (pakiety Debiany) → `/usr/share/gamehub-zero/cores`
+(nasze, z .deb). Weryfikacja: `gamehub-zero --check` — przy dostępnym
+RetroArch wypisuje `core OK (<nazwa>.so)` per platforma.
+
+**Skąd się biorą w pakiecie:** `scripts/build_cores.sh` buduje je ze źródeł
+github.com/libretro (i mgba-emu/mgba 0.9.3 — nowsze mGBA nie ma już
+Makefile.libretro): natywnie na urządzeniu (`apt install build-essential cmake`)
+albo krzyżowo `CROSS=1` przez zig (`pip install ziglang`, cel
+`aarch64-linux-gnu.2.31`, `-mcpu=cortex_a53-aes-sha2` — bez rozszerzeń
+krypto, inaczej SIGILL na RP3A0). Rdzenie linkowane z `-Wl,-s`
+i zależne wyłącznie od libc/libm/libpthread/libdl. Potem
+`CORES_DIR=cores ./scripts/make_deb.sh` wkleja je do głównego .deb.
+Zasoby nie są commitowane do repo (`cores/` w .gitignore) — buduje je
+wydanie/CI (albo ty, jednym poleceniem). Źródła rdzeni i ich pełne
+licencje: repozytoria w tabeli wyżej (wymóg GPL/MPL spełniony linkiem).

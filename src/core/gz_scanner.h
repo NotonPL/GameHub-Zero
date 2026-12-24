@@ -26,7 +26,7 @@ void gz_scan_list_free(gz_scan_list *l);
  * (Config/Saves/States/Screenshots/BIOS)? Używane też przez gz_watch. */
 int gz_scan_skipped(const char *rel);
 
-/* "nes" → "Nintendo Entertainment System" (dla UI); unknown → "Inne" */
+/* "nes" → "Nintendo Entertainment System" (dla UI); unknown → "Other" */
 const char *gz_platform_display_name(const char *id);
 /* Grupa sekcji UI: "Nintendo"|"Sega"|"Sony"|"DOS"|"Adventure"|"Linux"|"Other" */
 const char *gz_platform_group(const char *id);

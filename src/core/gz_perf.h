@@ -10,7 +10,7 @@ typedef struct {
     long uptime_s;
 } gz_perf_sample;
 
-/* Jednorazowy odczyt /proc (bez demonów). cpu_percent wymaga dwóch wywołań. */
+
 int gz_perf_read(gz_perf_sample *out);
 
 /* Warstwa cache (Fala 7): odświeżana najwyżej1×/s z ticka;
@@ -27,5 +27,17 @@ long   gz_perf_self_peak_kb(void);
 void  gz_perf_hist_push(double cpu);
 int   gz_perf_hist_len(void);
 double gz_perf_hist_at(int i);   /* 0 = najstarsza */
+
+/* Statystyki OBCEGO procesu (uruchomiony emulator): CPU% od poprzedniego
+ * wywołania (pierwsze = 0) + RSS/VmHWM w KB. pid<=0 → -1. Trzyma własny
+ * poprzedni stan per pid (jedna obserwacja naraz — launcher uruchamia
+ * jedną grę). Do ekranu sesji gry i --bench. */
+typedef struct {
+    double cpu_pct;         /* 0…100 na rdzeń (jak top) */
+    long   rss_kb;
+    long   peak_kb;
+    int    alive;
+} gz_proc_sample;
+int gz_perf_proc(long pid, gz_proc_sample *out);
 
 #endif

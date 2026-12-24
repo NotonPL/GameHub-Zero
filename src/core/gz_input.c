@@ -130,17 +130,125 @@ static int device_has_keys(const char *path) {
 
 /* ---------------- pady (Fala 5) ---------------- */
 
+/* ---------------- mapa przycisków pada (konfigurowalna) ---------------- */
+
+static const int PAD_SLOT_BTNS[GZ_PAD_BTNS] = {
+    BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST,
+    BTN_TL, BTN_TR, BTN_SELECT, BTN_START
+};
+static const char *const PAD_SLOT_NAMES[GZ_PAD_BTNS] = {
+    "a", "b", "x", "y", "l", "r", "select", "start"
+};
+/* Domyślne akcje slotów — zgodne z historycznym gz_pad_button_action. */
+static const gz_action PAD_SLOT_DEF[GZ_PAD_BTNS] = {
+    GZ_ACT_ENTER, GZ_ACT_BACK, GZ_ACT_F2, GZ_ACT_NONE,
+    GZ_ACT_F1, GZ_ACT_F3, GZ_ACT_F10, GZ_ACT_MENU
+};
+
+const char *gz_pad_slot_name(int slot) {
+    return (slot >= 0 && slot < GZ_PAD_BTNS) ? PAD_SLOT_NAMES[slot] : "?";
+}
+int gz_pad_slot_button(int slot) {
+    return (slot >= 0 && slot < GZ_PAD_BTNS) ? PAD_SLOT_BTNS[slot] : -1;
+}
+int gz_pad_button_slot(int btn) {
+    for (int i = 0; i < GZ_PAD_BTNS; i++)
+        if (PAD_SLOT_BTNS[i] == btn) return i;
+    return -1;
+}
+gz_action gz_pad_default_act(int slot) {
+    return (slot >= 0 && slot < GZ_PAD_BTNS) ? PAD_SLOT_DEF[slot] : GZ_ACT_NONE;
+}
+
 gz_action gz_pad_button_action(int btn) {
-    switch (btn) {
-        case BTN_SOUTH:  return GZ_ACT_ENTER;  /* A = zatwierdź */
-        case BTN_EAST:   return GZ_ACT_BACK;   /* B = wstecz */
-        case BTN_START:  return GZ_ACT_MENU;   /* Start = menu */
-        case BTN_NORTH:  return GZ_ACT_F2;     /* X = ulubione */
-        case BTN_SELECT: return GZ_ACT_F10;    /* Select = ustawienia */
-        case BTN_TL:     return GZ_ACT_F1;
-        case BTN_TR:     return GZ_ACT_F3;     /* R = emulatory (jak F3) */
-        default:         return GZ_ACT_NONE;
+    int slot = gz_pad_button_slot(btn);
+    return slot >= 0 ? PAD_SLOT_DEF[slot] : GZ_ACT_NONE;
+}
+
+int gz_padmap_parse(const char *s, int act[8]) {
+    if (!act) return -1;
+    for (int i = 0; i < GZ_PAD_BTNS; i++) act[i] = (int)PAD_SLOT_DEF[i];
+    if (!s || !*s || !strcmp(s, "default")) return 0;
+    int set = 0;
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", s);
+    char *save = NULL;
+    for (char *tok = strtok_r(buf, ";", &save); tok; tok = strtok_r(NULL, ";", &save)) {
+        char *eq = strchr(tok, '=');
+        if (!eq) continue;
+        *eq = 0;
+        gz_trim(tok);
+        gz_trim(eq + 1);
+        int slot = -1;
+        for (int i = 0; i < GZ_PAD_BTNS; i++)
+            if (!strcmp(tok, PAD_SLOT_NAMES[i])) { slot = i; break; }
+        if (slot < 0) continue;
+        if (!strcmp(eq + 1, "none")) act[slot] = GZ_ACT_NONE;
+        else {
+            gz_action a = gz_action_from_name(eq + 1);
+            if (a == GZ_ACT_NONE) continue;
+            act[slot] = (int)a;
+        }
+        set++;
     }
+    return set;
+}
+
+void gz_padmap_format(const int act[8], char *out, size_t n) {
+    if (!out || !n) return;
+    out[0] = 0;
+    size_t used = 0;
+    for (int i = 0; i < GZ_PAD_BTNS; i++) {
+        const char *an = act && act[i] != GZ_ACT_NONE
+                             ? gz_action_name((gz_action)act[i]) : "none";
+        int w = snprintf(out + used, n - used, "%s%s=%s",
+                         i ? ";" : "", PAD_SLOT_NAMES[i], an);
+        if (w < 0 || (size_t)w >= n - used) break;
+        used += (size_t)w;
+    }
+}
+
+void gz_padmap_key(const char *devname, char *out, size_t n) {
+    char safe[128];
+    size_t j = 0;
+    for (const char *c = devname ? devname : "pad"; *c && j < sizeof safe - 1; c++) {
+        char ch = *c;
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9')))
+            ch = '_';
+        safe[j++] = ch;
+    }
+    safe[j] = 0;
+    snprintf(out, n, "input.pad_map.%s", safe[0] ? safe : "pad");
+}
+
+const char *gz_pad_action_label(int act) {
+    if (act == GZ_ACT_NONE) return T("(none)", "(brak)");
+    return gz_action_label((gz_action)act);
+}
+
+int gz_input_set_pad_map(gz_input *in, int pad, const int act[8]) {
+    if (!in || !act) return -1;
+    if (pad < 0) {
+        for (int i = 0; i < GZ_PAD_BTNS; i++) in->pad_def_act[i] = act[i];
+        for (int p = 0; p < in->npad; p++)
+            for (int i = 0; i < GZ_PAD_BTNS; i++)
+                in->pads[p].btn_act[i] = act[i];
+        return 0;
+    }
+    if (pad >= in->npad) return -1;
+    for (int i = 0; i < GZ_PAD_BTNS; i++) in->pads[pad].btn_act[i] = act[i];
+    return 0;
+}
+
+int gz_input_get_pad_map(const gz_input *in, int pad, int act[8]) {
+    if (!in || !act) return -1;
+    const int *src;
+    if (pad < 0) src = in->pad_def_act;
+    else if (pad < in->npad) src = in->pads[pad].btn_act;
+    else return -1;
+    for (int i = 0; i < GZ_PAD_BTNS; i++) act[i] = src[i];
+    return 0;
 }
 
 int gz_pads_off_has(const char *list, const char *path) {
@@ -244,12 +352,16 @@ int gz_input_scan_pads(gz_input *in, const char *pads_off) {
             if (device_is_pad(path, fresh[n].devname, sizeof fresh[n].devname,
                               &hat) != 1)
                 continue;
-            /* ten sam path co wcześniej → zachowaj otwarty fd */
+            /* ten sam path co wcześniej → zachowaj otwarty fd i mapę */
             int fd = -1;
+            int old_map[GZ_PAD_BTNS];
+            int have_old = 0;
             for (int i = 0; i < nbefore; i++) {
                 if (!strcmp(in->pads[i].devpath, path)) {
                     fd = in->pads[i].fd;
                     in->pads[i].fd = -1; /* oznacz: przeniesiony */
+                    memcpy(old_map, in->pads[i].btn_act, sizeof old_map);
+                    have_old = 1;
                     break;
                 }
             }
@@ -259,6 +371,10 @@ int gz_input_scan_pads(gz_input *in, const char *pads_off) {
             fresh[n].fd = fd;
             fresh[n].enabled = !gz_pads_off_has(pads_off, path);
             fresh[n].has_hat = hat;
+            if (have_old)
+                memcpy(fresh[n].btn_act, old_map, sizeof old_map);
+            else
+                memcpy(fresh[n].btn_act, in->pad_def_act, sizeof fresh[n].btn_act);
             snprintf(fresh[n].devpath, sizeof fresh[n].devpath, "%s", path);
             n++;
         }
@@ -286,6 +402,8 @@ int gz_input_init(gz_input *in) {
     in->last_key = -1;
     in->last_key_t = 0;
     set_default_map(in);
+    for (int i = 0; i < GZ_PAD_BTNS; i++)
+        in->pad_def_act[i] = (int)gz_pad_default_act(i);
 
     /* Wybór urządzenia wg reguły gh0st-app4: env → dwie stałe ścieżki.
      * Ostatnia deska: skan event* z kontrolą liter — TYLKO gdy ścieżki
@@ -378,7 +496,11 @@ int gz_input_init(gz_input *in) {
 }
 
 void gz_input_close(gz_input *in) {
+    if (!in) return;
     if (in->fd >= 0) { close(in->fd); in->fd = -1; }
+    for (int i = 0; i < in->npad; i++)
+        if (in->pads[i].fd >= 0) { close(in->pads[i].fd); in->pads[i].fd = -1; }
+    in->npad = 0;   /* wcześniej: fd padów zostawały otwarte do końca procesu */
 }
 
 int gz_input_fd(const gz_input *in) { return in->fd; }
@@ -387,6 +509,20 @@ static int key_to_action(const gz_input *in, int key) {
     if (key < 0 || key >= (int)(sizeof in->map / sizeof in->map[0])) return GZ_ACT_NONE;
     return in->map[key];
 }
+
+/* Litery: keycode'y evdev NIE są ciągłe (A=30, B=48, Q=16… — jawnie,
+ * ten sam fakt co w tablicy RA_LETTERS w gz_keybinds.c). Wcześniejsze
+ * `key >= KEY_A && key <= KEY_Z → 'a' + (key - KEY_A)` dawało ŚMIECI:
+ * S→'b', Z→'o', a B/Q/W/… w ogóle nie generowały znaku. */
+static const struct { int code; char ch; } KBD_LETTERS[] = {
+    { KEY_A, 'a' }, { KEY_B, 'b' }, { KEY_C, 'c' }, { KEY_D, 'd' },
+    { KEY_E, 'e' }, { KEY_F, 'f' }, { KEY_G, 'g' }, { KEY_H, 'h' },
+    { KEY_I, 'i' }, { KEY_J, 'j' }, { KEY_K, 'k' }, { KEY_L, 'l' },
+    { KEY_M, 'm' }, { KEY_N, 'n' }, { KEY_O, 'o' }, { KEY_P, 'p' },
+    { KEY_Q, 'q' }, { KEY_R, 'r' }, { KEY_S, 's' }, { KEY_T, 't' },
+    { KEY_U, 'u' }, { KEY_V, 'v' }, { KEY_W, 'w' }, { KEY_X, 'x' },
+    { KEY_Y, 'y' }, { KEY_Z, 'z' },
+};
 
 static int read_kbd(gz_input *in, gz_input_event *out, int max) {
     if (in->fd < 0) return 0;
@@ -398,47 +534,56 @@ static int read_kbd(gz_input *in, gz_input_event *out, int max) {
     for (int i = 0; i < cnt && got < max; i++) {
         const struct input_event *e = &evs[i];
         if (e->type != EV_KEY) continue;
+        int key = e->code;
+        /* Shift MUSI śledzić też zwolnienie (value==0) — wcześniej release
+         * był pomijany i shift zostawał „wciśnięty" na zawsze: po jednym
+         * naciśnięciu wszystkie kolejne litery były WIELKIE. */
+        if (key == KEY_LEFTSHIFT || key == KEY_RIGHTSHIFT) {
+            in->shift = (e->value != 0);
+            continue;
+        }
         if (e->value == 0) continue;              /* release: ignorujemy */
         int repeat = (e->value == 2);
-        int key = e->code;
         in->last_key = key;
         in->last_key_t = (long)time(NULL);
         GZ_DEBUG("input: evdev key code=%d val=%d", key, e->value);
 
-        if (key == KEY_LEFTSHIFT || key == KEY_RIGHTSHIFT) { in->shift = !repeat; continue; }
-
         gz_action act = key_to_action(in, key);
-        gz_input_event *o = &out[got++];
-        memset(o, 0, sizeof *o);
 
         /* litery/cyfry → CHAR (z obsługą Shift dla liter) */
         if (act == GZ_ACT_NONE) {
             int ch = 0;
-            if (key >= KEY_A && key <= KEY_Z) {
-                ch = 'a' + (key - KEY_A);
-                if (in->shift) ch = 'A' + (key - KEY_A);
-            } else if (key >= KEY_1 && key <= KEY_9) {
-                ch = '1' + (key - KEY_1);
-            } else if (key == KEY_0) {
-                ch = '0';
-            } else if (key == KEY_MINUS) ch = '-';
-            else if (key == KEY_EQUAL) ch = '=';
-            else if (key == KEY_COMMA) ch = ',';
-            else if (key == KEY_DOT) ch = '.';
-            else if (key == KEY_SLASH) ch = '/';
-            else if (key == KEY_SEMICOLON) ch = ';';
-            else if (key == KEY_APOSTROPHE) ch = '\'';
-            else if (key == KEY_GRAVE) ch = '`';
-            else if (key == KEY_BACKSLASH) ch = '\\';
-            else if (key == KEY_LEFTBRACE) ch = '[';
-            else if (key == KEY_RIGHTBRACE) ch = ']';
+            for (size_t li = 0; li < sizeof KBD_LETTERS / sizeof *KBD_LETTERS; li++)
+                if (KBD_LETTERS[li].code == key) { ch = KBD_LETTERS[li].ch; break; }
+            if (ch && in->shift) ch = ch - 'a' + 'A';
+            else if (!ch) {
+                if (key >= KEY_1 && key <= KEY_9) ch = '1' + (key - KEY_1);
+                else if (key == KEY_0) ch = '0';
+                else if (key == KEY_MINUS) ch = '-';
+                else if (key == KEY_EQUAL) ch = '=';
+                else if (key == KEY_COMMA) ch = ',';
+                else if (key == KEY_DOT) ch = '.';
+                else if (key == KEY_SLASH) ch = '/';
+                else if (key == KEY_SEMICOLON) ch = ';';
+                else if (key == KEY_APOSTROPHE) ch = '\'';
+                else if (key == KEY_GRAVE) ch = '`';
+                else if (key == KEY_BACKSLASH) ch = '\\';
+                else if (key == KEY_LEFTBRACE) ch = '[';
+                else if (key == KEY_RIGHTBRACE) ch = ']';
+            }
             if (!ch) continue;
+            /* zdarzenie dopiero gdy jest co zwrócić — wcześniej got++ rosło
+             * też dla pustych zdarzeń (out zawierał „dziury") */
+            gz_input_event *o = &out[got++];
+            memset(o, 0, sizeof *o);
             o->act = GZ_ACT_CHAR;
             o->ch = (unsigned)ch;
             o->pressed = 1;
             o->repeat = repeat;
             continue;
         }
+        gz_input_event *o = &out[got++];
+        memset(o, 0, sizeof *o);
         o->act = act;
         o->pressed = 1;
         o->repeat = repeat;
@@ -460,8 +605,13 @@ int gz_input_read(gz_input *in, gz_input_event *out, int max) {
         for (int i = 0; i < cnt && got < max; i++) {
             const struct input_event *e = &evs[i];
             gz_action act = GZ_ACT_NONE;
-            if (e->type == EV_KEY && e->value == 1)
-                act = gz_pad_button_action(e->code);
+            if (e->type == EV_KEY && e->value == 1) {
+                /* mapa KONFIGUROWALNA per pad (btn_act[slot]); dawniej
+                 * na sztywno gz_pad_button_action — wielu kontrolerzy
+                 * z różnymi układami nie dało się obsłużyć */
+                int slot = gz_pad_button_slot(e->code);
+                if (slot >= 0) act = (gz_action)pd->btn_act[slot];
+            }
             else if (e->type == EV_ABS) {
                 int v = e->value;
                 if (pd->has_hat) {

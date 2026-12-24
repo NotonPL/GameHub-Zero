@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>   /* sysconf(_SC_CLK_TCK) */
+#include <sys/types.h>
 
 #define HIST 60
 static double g_hist[HIST];
@@ -61,9 +62,10 @@ int gz_perf_read(gz_perf_sample *out) {
     prev_idle = idle;
     prev_total = total;
 
-    double l1 = 0, l5 = 0, l15 = 0;
-    if (getloadavg(&l1, 3) == 3) { (void)l5; (void)l15; }
-    out->cpu_1m = l1;
+    /* getloadavg zapisuje TABLICĘ nelem double'i — wcześniej &l1 z nelem=3
+     * nadpisywało stos (stack-buffer-overflow wykryty przez ASan). */
+    double la[3] = { 0, 0, 0 };
+    if (getloadavg(la, 3) == 3) out->cpu_1m = la[0];
 
     FILE *u = fopen("/proc/uptime", "r");
     if (u) {
@@ -142,4 +144,59 @@ int gz_perf_hist_len(void) { return g_hist_len; }
 double gz_perf_hist_at(int i) {
     if (i < 0 || i >= g_hist_len) return 0;
     return g_hist[i];
+}
+
+/* ---------------- statystyki obcego procesu (emulator gry) ---------------- */
+static long g_proc_pid = -1;
+static unsigned long long g_proc_prev_jiffies = 0;
+static struct timespec g_proc_prev_ts;
+
+int gz_perf_proc(long pid, gz_proc_sample *out) {
+    if (!out) return -1;
+    memset(out, 0, sizeof *out);
+    if (pid <= 0) return -1;
+
+    char path[128];
+    snprintf(path, sizeof path, "/proc/%ld/stat", pid);
+    FILE *s = fopen(path, "r");
+    if (!s) { g_proc_pid = -1; return -1; }   /* proces zakończony */
+    char buf[1024];
+    size_t got = fread(buf, 1, sizeof buf - 1, s);
+    fclose(s);
+    buf[got] = 0;
+    char *rp = strrchr(buf, ')');             /* comm może mieć spacje/nawiasy */
+    unsigned long long ut = 0, st = 0;
+    char state = 0;
+    /* od ") ": stan, potem pola do 13., utime=14 stime=15 (wg proc(5)) */
+    if (rp && sscanf(rp + 2, "%c %*d %*d %*d %*d %*d %*u %*u %*u %*u "
+                              "%*u %llu %llu", &state, &ut, &st) == 3) {
+        out->alive = (state != 'Z');
+        unsigned long long tot = ut + st;
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        long hz = sysconf(_SC_CLK_TCK);
+        if (g_proc_pid == pid && g_proc_prev_ts.tv_sec) {
+            double dt = (double)(now.tv_sec - g_proc_prev_ts.tv_sec) +
+                        (double)(now.tv_nsec - g_proc_prev_ts.tv_nsec) / 1e9;
+            if (dt > 0.05 && tot >= g_proc_prev_jiffies)
+                out->cpu_pct = 100.0 * (double)(tot - g_proc_prev_jiffies) /
+                               (dt * (double)hz);
+        }
+        g_proc_pid = pid;
+        g_proc_prev_jiffies = tot;
+        g_proc_prev_ts = now;
+    } else {
+        out->alive = 1;   /* nie sparsował, ale /proc istnieje */
+    }
+    snprintf(path, sizeof path, "/proc/%ld/status", pid);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof line, f)) {
+            if (!strncmp(line, "VmRSS:", 6)) out->rss_kb = strtol(line + 6, NULL, 10);
+            else if (!strncmp(line, "VmHWM:", 6)) out->peak_kb = strtol(line + 6, NULL, 10);
+        }
+        fclose(f);
+    }
+    return 0;
 }

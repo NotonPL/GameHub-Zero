@@ -37,9 +37,12 @@ install_one() {
 }
 
 say "== 2/4 Emulatory =="
-install_one retroarch     # NES, SNES, GB, GBC, GBA, Sega, PS1 (przez rdzenie)
-install_one dosbox        # gry DOS (obsługiwany też dosbox-staging)
+install_one retroarch     # NES, SNES, GB, GBC, GBA, N64, Sega, PS1, Amiga (przez rdzenie)
+install_one dosbox        # gry DOS (obsługiwane też dosbox-staging i dosbox-x)
 install_one scummvm       # gry przygodowe
+install_one mupen64plus-ui-console  # N64 (opcjonalnie — alternatywa dla rdzeni libretro)
+install_one fs-uae        # Amiga (opcjonalnie)
+install_one unzip          # rozpakowywanie gier DOS z .zip
 
 say "== 3/4 Rdzenie libretro — najpopularniejsze (dynamiczne szukanie) =="
 # Nie zgadujemy nazw pakietów: szukamy po kluczach i instalujemy to,

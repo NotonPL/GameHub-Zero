@@ -27,6 +27,9 @@ const gz_paths *gz_paths_get(void);
  * dirname/nazwa-bez-rozszerzenia (NES/A.nes → NES/A). */
 int gz_game_dir(const char *game_path, char *out, size_t outsz);
 
+/* Katalog konfiguracji gry: <gra>/config — obok <gra>/saves i <gra>/states. */
+int gz_game_config_dir(const char *game_path, char *out, size_t outsz);
+
 /* Aktywny katalog danych gry: nowy per-game (gdy niepusty) > legacy
  * <Saves|States>/<platform>/<gra> (gdy niepusty) > nowy. kind: 0=zapisy,
  * 1=stany. Kompat: zapisy sprzed migracji wygrywają, dopóki są używane. */

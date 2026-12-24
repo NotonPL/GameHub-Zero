@@ -18,6 +18,8 @@ static const dir_rule DIR_RULES[] = {
     { "/Nintendo/GameBoy/", "gb" },      /* po GBC! */
     { "/Nintendo/GameBoyAdvance/", "gba" },
     { "/Nintendo/NintendoDS/", "nds" },
+    { "/Nintendo/N64/", "n64" },
+    { "/Nintendo/Nintendo64/", "n64" },
     { "/Sega/MasterSystem/", "sms" },
     { "/Sega/GameGear/", "gg" },
     { "/Sega/MegaDrive/", "md" },
@@ -29,8 +31,7 @@ static const dir_rule DIR_RULES[] = {
     { "/C64/", "c64" },
     { "/ZX/", "zx" },
     { "/AtariST/", "atarist" },
-    /* UWAGA: /Other/ celowo bez reguły — pliki tam klasyfikowane wyłącznie
-     * po rozszerzeniu (nie dodajemy np. notes.txt jako gry). */
+    { "/Amiga/", "amiga" },
     { NULL, NULL }
 };
 
@@ -41,8 +42,10 @@ static const ext_rule EXT_RULES[] = {
     { ".nes", "nes" }, { ".fds", "nes" }, { ".unf", "nes" }, { ".unif", "nes" },
     { ".sfc", "snes" }, { ".smc", "snes" }, { ".fig", "snes" }, { ".swc", "snes" },
     { ".gb", "gb" }, { ".gbc", "gbc" }, { ".gba", "gba" }, { ".nds", "nds" },
+    { ".n64", "n64" }, { ".z64", "n64" }, { ".v64", "n64" },
     { ".sms", "sms" }, { ".gg", "gg" },
     { ".md", "md" }, { ".gen", "md" }, { ".smd", "md" },
+    { ".adf", "amiga" }, { ".adz", "amiga" }, { ".dms", "amiga" },
     { ".pce", "pce" }, { ".ngp", "ngp" }, { ".ngc", "ngp" },
     { ".ws", "ws" }, { ".wsc", "ws" },
     { ".a26", "a2600" }, { ".a78", "a7800" }, { ".lnx", "lynx" },
@@ -157,31 +160,38 @@ static int is_container_name(const char *name) {
  * Priorytet: DOS (MZ) > Windows (PE) > Linux (ELF/.sh = nazwa katalogu). */
 enum { DK_NONE = 0, DK_DOS, DK_WIN, DK_LINUX };
 
+/* Rekurencyjne szukanie launchera DOS (MZ) do głębokości `depth`.
+ * Fix (TES2 Daggerfall jako „Windows"): wydania GOG/Shareware trzymają grę
+ * DOS głębiej niż 1 poziom (np. DAGGER/ARENA2/DAGGER.EXE), a na górze leży
+ * setup.exe/dosbox.exe (PE) — dawniej werdyktem było DK_WIN, bo przegląd
+ * podkatalogów sięgał tylko jednego poziomu. */
+static int find_dos_launcher_deep(const char *dir, int depth) {
+    char rel[1024];
+    if (gz_dos_launcher(dir, rel, sizeof rel) == 0) return 1;
+    if (depth <= 1) return 0;
+    DIR *sd = opendir(dir);
+    if (!sd) return 0;
+    struct dirent *se;
+    int found = 0;
+    while (!found && (se = readdir(sd))) {
+        if (se->d_name[0] == '.' || is_container_name(se->d_name)) continue;
+        if (gz_strcasecmp(se->d_name, "saves") == 0 ||
+            gz_strcasecmp(se->d_name, "states") == 0 ||
+            gz_strcasecmp(se->d_name, "config") == 0) continue;
+        char sp[2048];
+        snprintf(sp, sizeof sp, "%s/%s", dir, se->d_name);
+        struct stat sst;
+        if (stat(sp, &sst) != 0 || !S_ISDIR(sst.st_mode)) continue;
+        found = find_dos_launcher_deep(sp, depth - 1);
+    }
+    closedir(sd);
+    return found;
+}
+
 static int dir_game_kind(const char *dir, const char *dname) {
     if (is_container_name(dname)) return DK_NONE;
     char rel[1024];
-    if (gz_dos_launcher(dir, rel, sizeof rel) == 0) return DK_DOS;
-
-    /* Fix (skarga: TEST jako Windows): launcher w PODKATALOGU — np.
-     * SETUP.EXE (PE) na górze + gra GAME/GAME.EXE (MZ). Priorytet zgodnie
-     * z komentarzem: DOS > PE, inaczej setup czynił grę „Windows". */
-    DIR *sd = opendir(dir);
-    if (sd) {
-        struct dirent *se;
-        while ((se = readdir(sd))) {
-            if (se->d_name[0] == '.' || is_container_name(se->d_name)) continue;
-            char sp[2048];
-            snprintf(sp, sizeof sp, "%s/%s", dir, se->d_name);
-            struct stat sst;
-            if (stat(sp, &sst) != 0 || !S_ISDIR(sst.st_mode)) continue;
-            char rel2[1024];
-            if (gz_dos_launcher(sp, rel2, sizeof rel2) == 0) {
-                closedir(sd);
-                return DK_DOS;
-            }
-        }
-        closedir(sd);
-    }
+    if (find_dos_launcher_deep(dir, 3)) return DK_DOS;
 
     int has_pe = 0;
     DIR *dp = opendir(dir);
@@ -206,19 +216,23 @@ static int dir_game_kind(const char *dir, const char *dname) {
 }
 
 const char *gz_platform_display_name(const char *id) {
-    if (!id) return "Inne";
+    if (!id) return "Other";
     /* Nazwy krótkie — mieszczą się w wierszu 320 px bez ucinania. */
     static const struct { const char *id, *name; } N[] = {
         { "nes", "NES" }, { "snes", "SNES" },
         { "gb", "Game Boy" }, { "gbc", "Game Boy Color" },
         { "gba", "Game Boy Advance" }, { "nds", "NDS" },
+        { "n64", "Nintendo 64" }, { "amiga", "Amiga" },
         { "sms", "Master System" }, { "gg", "Game Gear" },
         { "md", "Mega Drive" }, { "ps1", "PS1" }, { "psp", "PSP" },
         { "dos", "DOS" }, { "scummvm", "ScummVM" },
         { "linux", "Linux" }, { "win", "Windows" },
         { "pce", "PCE" }, { "ngp", "Neo Geo Pocket" },
         { "ws", "WonderSwan" }, { "a2600", "Atari 2600" }, { "a7800", "Atari 7800" },
-        { "lynx", "Atari Lynx" }, { "other", "Other" }, { "unknown", "Unknown" },
+        { "lynx", "Atari Lynx" },
+        /* wcześniej brakowało — UI pokazywał surowe id („c64", „zx") */
+        { "c64", "C64" }, { "zx", "ZX Spectrum" }, { "atarist", "Atari ST" },
+        { "other", "Other" }, { "unknown", "Unknown" },
         { NULL, NULL }
     };
     for (int i = 0; N[i].id; i++)
@@ -229,8 +243,10 @@ const char *gz_platform_display_name(const char *id) {
 const char *gz_platform_group(const char *id) {
     if (!id) return "Other";
     if (!strcmp(id, "nes") || !strcmp(id, "snes") || !strcmp(id, "gb") ||
-        !strcmp(id, "gbc") || !strcmp(id, "gba") || !strcmp(id, "nds")) return "Nintendo";
+        !strcmp(id, "gbc") || !strcmp(id, "gba") || !strcmp(id, "nds") ||
+        !strcmp(id, "n64")) return "Nintendo";
     if (!strcmp(id, "sms") || !strcmp(id, "gg") || !strcmp(id, "md")) return "Sega";
+    if (!strcmp(id, "amiga")) return "Amiga";
     if (!strcmp(id, "ps1") || !strcmp(id, "psp")) return "Sony";
     if (!strcmp(id, "dos")) return "DOS";
     if (!strcmp(id, "scummvm")) return "Adventure";
@@ -332,6 +348,14 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
                         if (has_game) break;
                     }
                     closedir(dd);
+                }
+                if (!has_game) {
+                    /* launcher w PODKATALOGU (do głębokości 3, np. układ
+                     * GOG: Gra/DOSBOX/setup.exe + Gra/DAGGER/ARENA2/GRA.EXE) —
+                     * jednostką gry jest katalog WYŻEJ, tak jak
+                     * w dir_game_kind dla Other/. */
+                    if (find_dos_launcher_deep(path, 3))
+                        has_game = 1;
                 }
                 if (has_game) {
                     add_dir_game(out, path, "dos", e->d_name);

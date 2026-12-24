@@ -37,6 +37,25 @@ mkdir -p "$DIST/DEBIAN" \
 cp DEBIAN/control "$DIST/DEBIAN/control"
 sed -i "s/^Version:.*/Version: $VER/" "$DIST/DEBIAN/control"
 sed -i "s/^Architecture:.*/Architecture: $ARCH/" "$DIST/DEBIAN/control"
+
+# --- rdzenie libretro dołączone do głównego pakietu („połącz cores z aplikacją"):
+# jeśli w CORES_DIR (domyślnie cores/) są *_libretro.so, trafiają do
+# /usr/share/gamehub-zero/cores — launcher przeszukuje ten katalog sam
+# (gz_core_find: ~/Games/Config/retroarch/cores → katalogi libretro Debiany
+# → /usr/share/gamehub-zero/cores). Brak katalogu = pakiet bez rdzeni
+# (jak dotąd) + informacja w opisie.
+CORES_DIR="${CORES_DIR:-cores}"
+CORES_N=0
+if ls "$CORES_DIR"/*_libretro.so >/dev/null 2>&1; then
+    mkdir -p "$DIST/usr/share/gamehub-zero/cores"
+    cp "$CORES_DIR"/*_libretro.so "$DIST/usr/share/gamehub-zero/cores/"
+    chmod 755 "$DIST/usr/share/gamehub-zero/cores"/*.so
+    CORES_N=$(ls "$DIST/usr/share/gamehub-zero/cores"/*_libretro.so | wc -l)
+    sed -i "s/^Description:.*/& (with $CORES_N bundled libretro cores)/" "$DIST/DEBIAN/control"
+    echo "dołączono rdzeni libretro: $CORES_N (z $CORES_DIR/)"
+else
+    echo "uwaga: brak $CORES_DIR/*_libretro.so — pakiet BEZ rdzeni (uruchom scripts/fetch_cores.sh albo scripts/build_cores.sh)"
+fi
 install -m 0755 "$BIN" "$DIST/usr/share/APPLaunch/bin/gamehub-zero"
 cp packaging/gamehub-zero.desktop "$DIST/usr/share/APPLaunch/applications/gamehub-zero.desktop"
 # ikona: nowa grafika z repo (ImageMagick, jeśli jest) → fallback: font8x8
@@ -51,6 +70,24 @@ fi
     echo "GameHub Zero wbudowane zasoby:"
     echo "- SQLite (amalgamation, https://www.sqlite.org — domena publiczna)"
     echo "- font8x8 (Daniel Hepper, Public Domain)"
+    echo "- podzbiór GNU Unifont (glify CJK 16x16, (c) Roman Czyborra i inni,"
+    echo "  OFL 1.1 / GPL2+ z wyjątkiem fontowym — src/ui/gz_font_cjk.c)"
+    if [ "$CORES_N" -gt 0 ]; then
+        echo
+        echo "Dołączone rdzenie libretro (niezależne programy, agregat):"
+        echo "- nestopia (NES) — GPL-2+ — https://github.com/libretro/nestopia"
+        echo "- snes9x (SNES) — Snes9x License (użycie niekomercyjne) —"
+        echo "  https://github.com/libretro/snes9x"
+        echo "- snes9x2010 (SNES, szybszy wariant) — Snes9x License (niekomercyjne) —"
+        echo "  https://github.com/libretro/snes9x2010"
+        echo "- gambatte (GB/GBC) — GPL-2+ — https://github.com/libretro/gambatte-libretro"
+        echo "- mGBA (GBA) — MPL-2.0 — https://github.com/mgba-emu/mgba (0.9.3)"
+        echo "- Genesis Plus GX (SMS/GG/MD) — licencja niekomercyjna —"
+        echo "  https://github.com/libretro/Genesis-Plus-GX"
+        echo "- PCSX ReARMed (PS1) — GPL-2+ — https://github.com/libretro/pcsx_rearmed"
+        echo "Źródła rdzeni dostępne w powyższych repozytoriach (GPL/MPL"
+        echo "spełnione linkiem do źródeł); rdzenie zachowują własne licencje."
+    fi
 } > "$DIST/usr/share/doc/gamehub-zero/copyright"
 
 dpkg-deb --build "$DIST" >/dev/null

@@ -1,4 +1,5 @@
 #include "gz_display.h"
+#include "gz_i18n.h"
 #include "gz_util.h"
 #include "gz_log.h"
 
@@ -155,7 +156,14 @@ static int fb_attach(gz_display *d, const char *path, int external) {
     struct fb_fix_screeninfo f;
     memset(&f, 0, sizeof f);
     ioctl(fd, FBIOGET_FSCREENINFO, &f);
-    void *mem = mmap(NULL, f.smem_len ? f.smem_len : 4096,
+    /* rozmiar mapowania: smem_len z FSCREENINFO, a gdy ioctl go nie zwrócił
+     * (starsze sterowniki) — wylicz z trybu. Wcześniej fallback 4096 B kończył
+     * się zapisem POZA mapowaniem przy większym fb (SIGSEGV). */
+    size_t len = f.smem_len;
+    if (len == 0)
+        len = (size_t)v.xres * v.yres * (v.bits_per_pixel ? v.bits_per_pixel : 16) / 8;
+    if (len < (size_t)v.xres * v.yres) { close(fd); return -1; }  /* bez sensu */
+    void *mem = mmap(NULL, len,
                      PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (mem == MAP_FAILED) { close(fd); return -1; }
     d->fb_fd = fd;
@@ -163,7 +171,7 @@ static int fb_attach(gz_display *d, const char *path, int external) {
     d->fb_w = (int)v.xres;
     d->fb_h = (int)v.yres;
     d->fb_bpp = (int)v.bits_per_pixel;
-    d->fb_len = f.smem_len;
+    d->fb_len = len;
     d->on_external = external;
     snprintf(d->fb_path, sizeof d->fb_path, "%s", path);
     fb_set_kd(d, KD_GRAPHICS);   /* konsola nie odświeża się pod UI */
@@ -435,5 +443,7 @@ void gz_display_flip(gz_display *d) {
 }
 
 const char *gz_display_state_name(const gz_display *d) {
-    return d->hdmi_connected ? "HDMI podłączony" : "Tylko panel";
+    /* wcześniej na sztywno po polsku — przeciekało do angielskiego UI */
+    return d->hdmi_connected ? T("HDMI connected", "HDMI podłączony")
+                             : T("Panel only", "Tylko panel");
 }

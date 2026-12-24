@@ -6,6 +6,9 @@
 #include <ctype.h>
 #include <strings.h>            /* strncasecmp */
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <errno.h>
 #include <dirent.h>
 
@@ -161,6 +164,26 @@ int gz_write_file(const char *path, const char *data, size_t len) {
     size_t put = fwrite(data, 1, len, f);
     int rc = fclose(f);
     return (put == len && rc == 0) ? 0 : -1;
+}
+
+/* Uruchomienie procesu BEZ powłoki (kontrakt README: „nie używamy system()"
+ * — wyłącznie execvp z listy argv). stdout/stderr → /dev/null.
+ * Zwraca 0, gdy proces zakończył się kodem 0; -1 przy błędzie. */
+int gz_run_argv(char *const argv[]) {
+    if (!argv || !argv[0]) return -1;
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        int dn = open("/dev/null", O_RDWR);
+        if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); close(dn); }
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -1;
 }
 
 int gz_mkdirs(const char *path, int mode) {

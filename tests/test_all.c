@@ -1,6 +1,7 @@
 /* GameHub Zero — testy jednostkowe: make test
  * Uruchamiane bez urządzeń: tymczasowe katalogi, mock sysfs, stdin symulacji. */
 #include "../src/core/gz_util.h"
+#include "../src/core/gz_update.h"
 #include "../src/core/gz_log.h"
 #include "../src/core/gz_json.h"
 #include "../src/core/gz_paths.h"
@@ -102,6 +103,12 @@ static void test_util(void) {
     size_t n = 0;
     CHECK(gz_read_file(f, &t, &n) == 0 && n == 3 && !strcmp(t, "abc"), "read");
     free(t);
+
+    /* gz_run_argv: proces bez powłoki (kontrakt: brak system()) */
+    char *ok[] = { "/bin/true", NULL };
+    char *bad[] = { "/bin/false", NULL };
+    CHECK(gz_run_argv(ok) == 0, "run_argv: true = 0");
+    CHECK(gz_run_argv(bad) != 0, "run_argv: false != 0");
 }
 
 /* ---------- skaner ---------- */
@@ -134,10 +141,10 @@ static void write_min_zip_mem(const char *path, const char *entry_name,
     memset(lh, 0, sizeof lh);
     put32(lh + 0, 0x04034b50);          /* local file header */
     put16(lh + 4, 20);
-    put32(lh + 18, crc);
-    put32(lh + 22, dlen);               /* compressed size (stored) */
-    put32(lh + 26, dlen);               /* uncompressed size */
-    put16(lh + 26, nlen);               /* nlen@26, elen@28 */
+    put32(lh + 14, crc);                /* crc@14 (było@18 — unzip marudził) */
+    put32(lh + 18, dlen);               /* compressed size (stored) */
+    put32(lh + 22, dlen);               /* uncompressed size */
+    put16(lh + 26, nlen);               /* fname len@26, extra len@28 */
     put16(lh + 28, 0);
 
     memset(cde, 0, sizeof cde);
@@ -237,6 +244,10 @@ static void test_scanner(void) {
     CHECK(!strcmp(gz_platform_group("nes"), "Nintendo"), "group nes");
     CHECK(!strcmp(gz_platform_group("scummvm"), "Adventure"), "group scummvm");
     CHECK(!strcmp(gz_platform_display_name("snes"), "SNES"), "display name (skrócona)");
+    CHECK(!strcmp(gz_platform_display_name("c64"), "C64"), "display name c64 (było surowe id)");
+    CHECK(!strcmp(gz_platform_display_name("zx"), "ZX Spectrum"), "display name zx");
+    CHECK(!strcmp(gz_platform_display_name("atarist"), "Atari ST"), "display name atarist");
+    CHECK(!strcmp(gz_platform_display_name(NULL), "Other"), "display name NULL = Other (EN)");
 
     /* Wave 2: C64/ZX/AtariST (katalogi) + a2600 (rozszerzenie wszędzie) */
     char cmd2[1200];
@@ -802,6 +813,12 @@ static void test_backend(void) {
     CHECK(!strcmp(gz_backend_pick("nes", NULL, &cfg), "retroarch"), "default nes");
     CHECK(!strcmp(gz_backend_pick("nes", "dosbox", &cfg), "dosbox"), "override wins");
     CHECK(gz_backend_pick("unknown-plat", NULL, &cfg) == NULL, "no default");
+    /* NDS/PSP celowo bez backendu (docs/platforms.md: poza zakresem) —
+     * wcześniej dostawały RetroArch bez rdzenia = czarny ekran zamiast
+     * jawnego komunikatu */
+    CHECK(gz_backend_pick("nds", NULL, &cfg) == NULL, "nds: brak backendu (poza zakresem)");
+    CHECK(gz_backend_pick("psp", NULL, &cfg) == NULL, "psp: brak backendu (poza zakresem)");
+    CHECK(gz_core_for_platform(NULL, "nes") == NULL, "core_for_platform: cfg=NULL bez segfaultu");
 
     /* argv retroarch — bez instalacji retroarch: build wymaga available...
      * retroarch nie jest tu zainstalowany → build zwróci -1. Testujemy na
@@ -1048,6 +1065,217 @@ static void test_backend(void) {
     unsetenv("GAMEHUB_HOME");
 }
 
+/* ---------- DOSBox: launcher w podkatalogu (fix: „launcher not found") ---------- */
+static void test_dosbox_subdir(void) {
+    char home[] = "/tmp/gz-dossub-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "dossub mkdtemp");
+    setenv("GAMEHUB_HOME", home, 1);
+    gz_paths paths;
+    CHECK(gz_paths_init(&paths) == 0, "dossub paths init");
+    gz_config cfg;
+    char p[300];
+    snprintf(p, sizeof p, "%s/Games/Config/config.json", home);
+    CHECK(gz_config_load(&cfg, p) == 0, "dossub cfg");
+
+    gz_backend *bd = gz_backend_by_id("dosbox");
+    CHECK(bd != NULL, "dossub backend");
+    bd->available = 1;
+    snprintf(bd->resolved, sizeof bd->resolved, "/usr/bin/dosbox");
+
+    /* układ: katalog gry z launcherem POZIOM NIŻEJ (GRA/GRA.EXE) —
+     * skaner rozpoznawał taki katalog jako DOS, ale cfg DOSBoxa szukał
+     * launchera tylko na górze → „Game launcher not found in this folder." */
+    char gdir[400], gsub[460], gexe[520];
+    snprintf(gdir, sizeof gdir, "%s/Games/Other/SubDOS", home);
+    snprintf(gsub, sizeof gsub, "%s/GAME", gdir);
+    CHECK(gz_mkdirs(gsub, 0755) == 0, "dossub dirs");
+    snprintf(gexe, sizeof gexe, "%s/GAME.EXE", gsub);
+    { FILE *f = fopen(gexe, "wb"); if (f) { fputs("MZ", f); fclose(f); } }
+
+    gz_strlist argv;
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bd, gdir, "dos", "SubDOS", &cfg, &argv) == 0,
+          "dossub argv (launcher w podkatalogu)");
+    gz_strlist_free(&argv);
+    char conf[400], *txt = NULL;
+    snprintf(conf, sizeof conf, "%s/Games/Config/dosbox/SubDOS.conf", home);
+    CHECK(gz_read_file(conf, &txt, NULL) == 0 && txt != NULL, "dossub.conf");
+    if (txt) {
+        char mountline[460];
+        snprintf(mountline, sizeof mountline, "mount c \"%s\"", gdir);
+        CHECK(strstr(txt, mountline) != NULL, "mount c = katalog gry");
+        CHECK(strstr(txt, "GAME\\GAME.EXE") != NULL, "cmd = podkatalog\\launcher");
+        CHECK(strstr(txt, "not found") == NULL, "bez komunikatu 'not found'");
+        /* D: = aktywny katalog zapisów gry (per-game <gra>/saves albo
+         * legacy ~/Games/Saves/dos/<gra> — docs/emulators.md §3) */
+        CHECK(strstr(txt, "mount d \"") != NULL, "mount d = katalog zapisów");
+        CHECK(strstr(txt, "/saves\"") != NULL, "zapisy per-game <gra>/saves");
+        free(txt);
+        txt = NULL;
+    }
+
+    /* zip z podkatalogiem w środku (ARENA/ARENA.EXE) — bardzo częsty układ */
+    char zpath[400];
+    snprintf(zpath, sizeof zpath, "%s/Games/DOS/arena.zip", home);
+    write_min_zip_mem(zpath, "ARENA/ARENA.EXE", "MZ", 2);
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bd, zpath, "dos", "arena", &cfg, &argv) == 0,
+          "dossub zip argv");
+    gz_strlist_free(&argv);
+    snprintf(conf, sizeof conf, "%s/Games/Config/dosbox/arena.conf", home);
+    CHECK(gz_read_file(conf, &txt, NULL) == 0 && txt != NULL, "arena.conf");
+    if (txt) {
+        if (access("/usr/bin/unzip", X_OK) == 0 || access("/bin/unzip", X_OK) == 0) {
+            CHECK(strstr(txt, "ARENA\\ARENA.EXE") != NULL,
+                  "zip: launcher z podkatalogu rozpakowanego zipa");
+        }
+        free(txt);
+    }
+
+    /* skaner + cfg muszą być zgodne: Other/SubDOS to gra DOS-katalogowa */
+    char games[300];
+    snprintf(games, sizeof games, "%s/Games", home);
+    gz_scan_list sl;
+    CHECK(gz_scan(games, &sl) == 0, "dossub scan");
+    int found = 0;
+    for (size_t i = 0; i < sl.len; i++)
+        if (!strcmp(sl.items[i].name, "SubDOS") && !strcmp(sl.items[i].platform, "dos") &&
+            sl.items[i].is_dir)
+            found = 1;
+    CHECK(found, "skaner: SubDOS = gra DOS (katalog)");
+    gz_scan_list_free(&sl);
+
+    /* /DOS/GraZPodkatalogiem/GAME/GRA.EXE — jednostką gry jest katalog
+     * WYŻEJ (nazwa = GraZPodkatalogiem), nie podkatalog „GAME" */
+    char dd[400], dsub[460], dexe[520];
+    snprintf(dd, sizeof dd, "%s/Games/DOS/GraZPodkatalogiem", home);
+    snprintf(dsub, sizeof dsub, "%s/GAME", dd);
+    CHECK(gz_mkdirs(dsub, 0755) == 0, "dossub /DOS/ dirs");
+    snprintf(dexe, sizeof dexe, "%s/GRA.EXE", dsub);
+    { FILE *f = fopen(dexe, "wb"); if (f) { fputs("MZ", f); fclose(f); } }
+    CHECK(gz_scan(games, &sl) == 0, "dossub scan /DOS/");
+    int named_outer = 0, named_inner = 0;
+    for (size_t i = 0; i < sl.len; i++) {
+        if (!strcmp(sl.items[i].platform, "dos") && sl.items[i].is_dir) {
+            if (!strcmp(sl.items[i].name, "GraZPodkatalogiem")) named_outer = 1;
+            if (!strcmp(sl.items[i].name, "GAME")) named_inner = 1;
+        }
+    }
+    CHECK(named_outer, "skaner /DOS/: nazwa gry = katalog nadrzędny (nie 'GAME')");
+    CHECK(!named_inner, "skaner /DOS/: podkatalog nie jest osobną grą");
+    gz_scan_list_free(&sl);
+
+    /* ScummVM: -p <katalog gry> w argv (niezarejestrowana gra też startuje) */
+    gz_backend *bs = gz_backend_by_id("scummvm");
+    bs->available = 1;
+    snprintf(bs->resolved, sizeof bs->resolved, "/usr/bin/scummvm");
+    char stubdir[400], stub[460];
+    snprintf(stubdir, sizeof stubdir, "%s/Games/ScummVM", home);
+    snprintf(stub, sizeof stub, "%s/G1.scummvm", stubdir);
+    { FILE *f = fopen(stub, "wb"); if (f) { fputs("monkey\n", f); fclose(f); } }
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bs, stub, "scummvm", "G1", &cfg, &argv) == 0,
+          "scummvm argv");
+    int has_p = 0, has_id = 0;
+    for (size_t i = 0; i < argv.len; i++) {
+        if (!strcmp(argv.items[i], "-p")) has_p = 1;
+        if (!strcmp(argv.items[i], "monkey")) has_id = 1;
+    }
+    CHECK(has_p, "scummvm: -p <katalog> obecny (fix: unknown gameid)");
+    CHECK(has_id, "scummvm: id z pliku .scummvm");
+    gz_strlist_free(&argv);
+
+    gz_config_free(&cfg);
+    unsetenv("GAMEHUB_HOME");
+}
+
+/* ---------- input: Shift nie może się „przyklejać" + litery evdev ---------- */
+static void test_shift_release(void) {
+    /* evdev przez pipe: SHIFT↓ A↓ SHIFT↑ B↓ S↓ → 'A' (z Shiftem), 'b', 's'.
+     * DWA naprawione błędy: (1) release Shifta był ignorowany i wszystkie
+     * kolejne litery zostawały wielkie; (2) keycode'y liter nie są ciągłe
+     * (A=30, B=48, S=31…) — wcześniej S dawało 'b', a B nie dawało nic. */
+    gz_input in;
+    memset(&in, 0, sizeof in);
+    in.fd = -1;
+    in.last_key = -1;
+    int fds[2];
+    CHECK(pipe(fds) == 0, "shift: pipe");
+    in.fd = fds[0];
+    struct input_event evs[5];
+    memset(evs, 0, sizeof evs);
+    evs[0].type = EV_KEY; evs[0].code = KEY_LEFTSHIFT; evs[0].value = 1;
+    evs[1].type = EV_KEY; evs[1].code = KEY_A;         evs[1].value = 1;
+    evs[2].type = EV_KEY; evs[2].code = KEY_LEFTSHIFT; evs[2].value = 0;
+    evs[3].type = EV_KEY; evs[3].code = KEY_B;         evs[3].value = 1;
+    evs[4].type = EV_KEY; evs[4].code = KEY_S;         evs[4].value = 1;
+    CHECK(write(fds[1], evs, sizeof evs) == (ssize_t)sizeof evs, "shift: write");
+    gz_input_event out[8];
+    int n = gz_input_read(&in, out, 8);
+    CHECK(n == 3, "shift: 3 zdarzenia (shift nie generuje zdarzeń)");
+    if (n == 3) {
+        CHECK(out[0].act == GZ_ACT_CHAR && out[0].ch == 'A', "shift: A z Shiftem = wielkie");
+        CHECK(out[1].act == GZ_ACT_CHAR && out[1].ch == 'b', "shift: po zwolnieniu b = małe");
+        CHECK(out[2].act == GZ_ACT_CHAR && out[2].ch == 's', "evdev: S = 's' (było 'b')");
+    }
+    CHECK(in.shift == 0, "shift: stan wyczyszczony po release");
+    gz_input_close(&in);   /* zamyka też fd pipe'a */
+    close(fds[1]);
+}
+
+/* ---------- biblioteka: dwie gry o tej samej nazwie + przeniesienie ---------- */
+static void test_library_samename(void) {
+    char dir[] = "/tmp/gz-samename-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "samename mkdtemp");
+    char db[300];
+    snprintf(db, sizeof db, "%s/lib.db", dir);
+    gz_library *lib = gz_library_open(db);
+    CHECK(lib != NULL, "samename open");
+
+    /* typowy DOS: dwie różne gry, pliki launchera o identycznej nazwie */
+    gz_scan_list sl;
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/DOS/G1/game.exe", "game", "dos");
+    sl_push(&sl, "/g/DOS/G2/game.exe", "game", "dos");
+    CHECK(gz_library_sync(lib, &sl) == 0, "samename sync 2 gier");
+    gz_scan_list_free(&sl);
+
+    /* ulubiona i z postępami: G1 */
+    gz_game_list l;
+    CHECK(gz_library_query(lib, NULL, 0, 0, &l) == 0 && l.len == 2, "samename: 2 wpisy");
+    for (size_t i = 0; i < l.len; i++)
+        if (strstr(l.items[i].path, "G1")) {
+            gz_library_set_favorite(lib, l.items[i].id, 1);
+            gz_library_record_play(lib, l.items[i].id);
+        }
+    gz_game_list_free(&l);
+
+    /* G1 przeniesione w inne miejsce (kolejność skanu: G2 PRZED nowym G1 —
+     * najgorszy przypadek dla starego kodu, który kasował wiersz G1 zanim
+     * nowa ścieżka zdążyła go adoptować) */
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/DOS/G2/game.exe", "game", "dos");
+    sl_push(&sl, "/g/DOS/G1new/game.exe", "game", "dos");
+    CHECK(gz_library_sync(lib, &sl) == 0, "samename sync po przeniesieniu");
+    gz_scan_list_free(&sl);
+
+    CHECK(gz_library_query(lib, NULL, 0, 0, &l) == 0, "samename query");
+    CHECK(l.len == 2, "samename: dalej DOKŁADNIE 2 wpisy (bez duplikatu i bez straty)");
+    int g1_ok = 0, g2_ok = 0, any_missing = 0;
+    for (size_t i = 0; i < l.len; i++) {
+        if (l.items[i].missing) any_missing = 1;
+        if (strstr(l.items[i].path, "G1new") && l.items[i].favorite == 1 &&
+            l.items[i].play_count == 1 && !l.items[i].missing)
+            g1_ok = 1;
+        if (strstr(l.items[i].path, "G2") && !l.items[i].missing) g2_ok = 1;
+    }
+    CHECK(g1_ok, "samename: przeniesiona G1 zachowała ulubione i postępy");
+    CHECK(g2_ok, "samename: G2 nietknięta");
+    CHECK(!any_missing, "samename: brak osieroconych [missing]");
+    gz_game_list_free(&l);
+    gz_library_close(lib);
+}
+
 /* ---------- watch (inotify) ---------- */
 static void test_watch(void) {
     char home[] = "/tmp/gz-watch-XXXXXX";
@@ -1206,6 +1434,16 @@ static void test_check(void) {
     CHECK(strstr(buf, "scummvm") != NULL, "check: linia scummvm");
     CHECK(strstr(buf, "Ready") != NULL, "check: podsumowanie (EN)");
     CHECK(strstr(buf, "docs/emulators.md") != NULL, "check: wskazowka docs");
+    /* brakujący emulator = poprawna nazwa PAKIETU (fuse→fuse-emulator,
+     * wcześniej „apt install fuse" instalował system plików fuse!) */
+    {
+        const gz_backend *bf = gz_backend_by_id("fuse");
+        if (bf && !bf->available)
+            CHECK(strstr(buf, "fuse-emulator") != NULL, "check: fuse → apt install fuse-emulator");
+        const gz_backend *bv = gz_backend_by_id("vice");
+        if (bv && !bv->available)
+            CHECK(strstr(buf, "apt install vice") != NULL, "check: vice → apt install vice (nie x64sc)");
+    }
     gz_config_free(&c);
 }
 
@@ -1307,17 +1545,20 @@ static void test_ui_nav(void) {
     gz_app_key(&a, &ev);
     CHECK(a.screen == SCR_HOME, "splash pominięty -> home");
 
-    /* menu:11 pozycji (0..10; + Windows Games po Linux) —
-     * dziesięć dół = Settings */
-    for (int i = 0; i < 10; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
-    CHECK(a.home_sel == 10, "home_sel = Settings");
+    /* menu:12 pozycji (0..11; + Amiga po Sony, + Windows Games po Linux) —
+     * jedenaście dół = Settings */
+    for (int i = 0; i < 11; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
+    CHECK(a.home_sel == 11, "home_sel = Settings");
     ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
     CHECK(a.screen == SCR_SETTINGS, "enter -> Settings");
+    /* wejście w Ustawienia: kursor startuje na pierwszej AKCJI (wiersz 1),
+     * nie na wierszu-nagłówku (0/5/11 — Enter na nagłówku nic nie robił) */
+    CHECK(a.set_sel == 1, "set_sel start = pierwsza akcja (nie nagłówek)");
 
-    /* Settings grouped (Fala 4): 15 wierszy, nagłówki 0/5/11 pomijane —
-     * dziesięć dół = System Info (wiersz12) */
-    for (int i = 0; i < 10; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
-    CHECK(a.set_sel == 12, "set_sel = System Info (za nagłówkami)");
+    /* Settings grouped (redesign 12/2026): 20 wierszy, nagłówki 0/6/12/17
+     * pomijane — czternaście dół = System Info (wiersz18) */
+    for (int i = 0; i < 14; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
+    CHECK(a.set_sel == 18, "set_sel = System Info (za nagłówkami)");
     ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
     CHECK(a.screen == SCR_SYSTEM, "System Info otwarty");
 
@@ -1513,6 +1754,358 @@ static void test_pads(void) {
     gz_input_close(&in);
 }
 
+
+/* ---- funkcje z etapu 12/2026: Daggerfall, N64/Amiga, pady, keybindy,
+ *      ścieżki configów, i18n zh/ja + renderer CJK ---- */
+
+static void test_nowe_funkcje(void) {
+    char home[] = "/tmp/gz-newfn-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "newfn mkdtemp");
+    setenv("GAMEHUB_HOME", home, 1);
+    gz_paths paths;
+    CHECK(gz_paths_init(&paths) == 0, "newfn paths init");
+    gz_config cfg;
+    char p[300];
+    snprintf(p, sizeof p, "%s/Games/Config/config.json", home);
+    CHECK(gz_config_load(&cfg, p) == 0, "newfn cfg");
+
+    /* --- domyślne klucze nowych opcji --- */
+    CHECK(gz_config_int(&cfg, "ui.esc_hint_seconds", 0) == 2, "domyślny esc_hint=2 s");
+    CHECK(gz_config_int(&cfg, "ui.splash_ms", 0) == 900, "domyślny splash=900 ms");
+    CHECK(gz_config_str(&cfg, "input.pad_map", NULL) != NULL, "domyślny input.pad_map");
+
+    /* --- TES2 Daggerfall: gra DOS głęboko + setup.exe (PE) na górze ---
+     * Wcześniej: PE na górze → DK_WIN → „wykrywa jako grę Windows". */
+    char dag[400], deep[520];
+    snprintf(dag, sizeof dag, "%s/Games/Other/Daggerfall", home);
+    snprintf(deep, sizeof deep, "%s/DAGGER/ARENA2", dag);
+    CHECK(gz_mkdirs(deep, 0755) == 0, "daggerfall dirs");
+    char f[600];
+    snprintf(f, sizeof f, "%s/setup.exe", dag);
+    write_fake_pe(f);                       /* PE na górze — dawniej wygrywał */
+    snprintf(f, sizeof f, "%s/DAGGER.EXE", deep);
+    { FILE *fp = fopen(f, "wb"); if (fp) { fputs("MZ", fp); fclose(fp); } }
+
+    gz_scan_list sl;
+    CHECK(gz_scan(paths.games, &sl) == 0, "daggerfall scan");
+    int found_dos = 0, found_win = 0;
+    for (size_t i = 0; i < sl.len; i++) {
+        if (strstr(sl.items[i].path, "Daggerfall")) {
+            if (!strcmp(sl.items[i].platform, "dos")) found_dos = 1;
+            if (!strcmp(sl.items[i].platform, "win")) found_win = 1;
+        }
+    }
+    CHECK(found_dos == 1, "Daggerfall = DOS (launcher 2 poziomy niżej)");
+    CHECK(found_win == 0, "Daggerfall NIE jest Windows");
+    gz_scan_list_free(&sl);
+
+    /* --- N64 i Amiga: rozszerzenia i katalogi --- */
+    snprintf(f, sizeof f, "%s/Games/Nintendo/N64", home);
+    CHECK(gz_is_dir(f), "katalog Nintendo/N64 tworzony przy init");
+    snprintf(f, sizeof f, "%s/Games/Amiga", home);
+    CHECK(gz_is_dir(f), "katalog Amiga tworzony przy init");
+    snprintf(f, sizeof f, "%s/Games/Other/Mario.z64", home);
+    { FILE *fp = fopen(f, "wb"); if (fp) { fputs("x", fp); fclose(fp); } }
+    snprintf(f, sizeof f, "%s/Games/Other/Lemmins.adf", home);
+    { FILE *fp = fopen(f, "wb"); if (fp) { fputs("x", fp); fclose(fp); } }
+    CHECK(gz_scan(paths.games, &sl) == 0, "n64/amiga scan");
+    int has_n64 = 0, has_amiga = 0;
+    for (size_t i = 0; i < sl.len; i++) {
+        if (!strcmp(sl.items[i].platform, "n64")) has_n64 = 1;
+        if (!strcmp(sl.items[i].platform, "amiga")) has_amiga = 1;
+    }
+    CHECK(has_n64 == 1, ".z64 → n64");
+    CHECK(has_amiga == 1, ".adf → amiga");
+    gz_scan_list_free(&sl);
+    CHECK(!strcmp(gz_platform_display_name("n64"), "Nintendo 64"), "display: n64");
+    CHECK(!strcmp(gz_platform_display_name("amiga"), "Amiga"), "display: amiga");
+
+    /* --- detekcja ScummVM przez ~/.local/bin (fix „nie wykrywa ScummVM"):
+     * Debian trzyma scummvm w /usr/games (poza PATH GUI), snap/flatpak
+     * w innych miejscach — resolve_exe sprawdza też ~/.local/bin --- */
+    {
+        char lb[400];
+        snprintf(lb, sizeof lb, "%s/.local/bin", home);
+        CHECK(gz_mkdirs(lb, 0755) == 0, "mkdir ~/.local/bin");
+        char sv[460];
+        snprintf(sv, sizeof sv, "%s/scummvm", lb);
+        FILE *fp = fopen(sv, "w");
+        if (fp) {
+            fputs("#!/bin/sh\necho ScummVM 2.8.0 (fake)\n", fp);
+            fclose(fp);
+            chmod(sv, 0755);
+        }
+        gz_backend *bs = gz_backend_by_id("scummvm");
+        if (bs) {
+            CHECK(gz_backend_probe_all_cfg(&cfg) == 0, "probe z configem");
+            CHECK(bs->available == 1 && strstr(bs->resolved, ".local/bin") != NULL,
+                  "scummvm wykryty w ~/.local/bin");
+        }
+    }
+
+    /* --- dołączone rdzenie: domyślne mapowanie 9 głównych platform musi
+     * mieć niepuste wartości <nazwa>_libretro — takie pliki (*.so) trafiają
+     * do /usr/share/gamehub-zero/cores w głównym .deb (build_cores.sh) --- */
+    {
+        static const char *P[] = { "nes", "snes", "gb", "gbc", "gba",
+                                   "sms", "gg", "md", "ps1", NULL };
+        for (int i = 0; P[i]; i++) {
+            char key[64];
+            snprintf(key, sizeof key, "backends.cores.%s", P[i]);
+            const char *v = gz_config_str(&cfg, key, "");
+            char msg[96];
+            snprintf(msg, sizeof msg, "domyślny rdzeń dla %s", P[i]);
+            CHECK(v[0] && strstr(v, "_libretro") != NULL, msg);
+        }
+        /* nazwy z configu = nazwy plików z build_cores.sh/fetch_cores.sh */
+        CHECK(!strcmp(gz_config_str(&cfg, "backends.cores.nes", ""), "nestopia_libretro"),
+              "rdzeń NES = nestopia_libretro (jak plik w .deb)");
+        CHECK(!strcmp(gz_config_str(&cfg, "backends.cores.ps1", ""), "pcsx_rearmed_libretro"),
+              "rdzeń PS1 = pcsx_rearmed_libretro (jak plik w .deb)");
+    }
+
+    /* --- nowe backendy istnieją w rejestrze --- */
+    CHECK(gz_backend_by_id("dosbox-x") != NULL, "backend dosbox-x");
+    CHECK(gz_backend_by_id("mupen64plus") != NULL, "backend mupen64plus");
+    CHECK(gz_backend_by_id("fs-uae") != NULL, "backend fs-uae");
+
+    /* --- ścieżki configu emulatora (zakładka Emulators → Enter) --- */
+    gz_backend *bd = gz_backend_by_id("dosbox");
+    char cdir[512], cfile[512];
+    if (bd) {
+        bd->available = 1;
+        snprintf(bd->resolved, sizeof bd->resolved, "/usr/bin/dosbox");
+        CHECK(gz_backend_config_dir(bd, cdir, sizeof cdir) == 0 &&
+              !strcmp(cdir, "/usr/bin"), "config_dir = katalog binarki");
+        bd->available = 0;
+        bd->resolved[0] = 0;
+        CHECK(gz_backend_config_dir(bd, cdir, sizeof cdir) == 0 &&
+              strstr(cdir, "Config/dosbox") != NULL,
+              "config_dir fallback = ~/Games/Config/<id>");
+        CHECK(gz_backend_config_file(bd, cfile, sizeof cfile) == 0, "config_file");
+        CHECK(access(cfile, R_OK) == 0, "config_file istnieje (utworzony)");
+    }
+
+    /* --- konfigurowalna mapa pada --- */
+    int m[GZ_PAD_BTNS];
+    CHECK(gz_padmap_parse("a=back;b=enter;x=none", m) == 3, "padmap parse: 3 sloty");
+    CHECK(m[0] == GZ_ACT_BACK && m[1] == GZ_ACT_ENTER && m[2] == GZ_ACT_NONE,
+          "padmap: a=back b=enter x=none");
+    char mt[160];
+    gz_padmap_format(m, mt, sizeof mt);
+    int m2[GZ_PAD_BTNS];
+    gz_padmap_parse(mt, m2);
+    CHECK(!memcmp(m, m2, sizeof m), "padmap format↔parse round-trip");
+    char pk[128];
+    gz_padmap_key("Xbox 360 Wireless Pad!", pk, sizeof pk);
+    CHECK(!strcmp(pk, "input.pad_map.Xbox_360_Wireless_Pad_"), "padmap key z nazwy pada");
+    CHECK(gz_pad_button_slot(BTN_SOUTH) == 0 && gz_pad_button_slot(BTN_START) == 7,
+          "pad sloty: South=0 Start=7");
+    gz_input in2;
+    memset(&in2, 0, sizeof in2);
+    for (int i = 0; i < GZ_PAD_BTNS; i++) in2.pad_def_act[i] = (int)gz_pad_default_act(i);
+    CHECK(gz_input_set_pad_map(&in2, -1, m) == 0, "set_pad_map globalna");
+    int m3[GZ_PAD_BTNS];
+    CHECK(gz_input_get_pad_map(&in2, -1, m3) == 0 && !memcmp(m3, m, sizeof m),
+          "get_pad_map = ustawiona");
+
+    /* --- keybinds: 24 akcje + wyszukiwarka + fallback po migracji --- */
+    int kbcount = 0;
+    for (; GZ_KB_BUTTONS[kbcount]; kbcount++) {}
+    CHECK(kbcount == 24, "24 akcje keybindów (w tym gałki analogowe)");
+    const char *hits[8];
+    int nh = gz_keybinds_search_actions("l_", hits, 8);
+    CHECK(nh == 4, "search 'l_' → 4 kierunki lewej gałki");
+    char khits[8][32];
+    int nk = gz_keybinds_search_keys("f1", khits, 8);
+    CHECK(nk >= 4, "search klawiszy 'f1' → f1/f10/f11/f12");
+    /* fallback: globalny binding przeżywa utworzenie <gra>/config */
+    char nes[400], gcfg[460];
+    snprintf(nes, sizeof nes, "%s/Games/Nintendo/NES/A.nes", home);
+    { FILE *fp = fopen(nes, "wb"); if (fp) { fputs("x", fp); fclose(fp); } }
+    CHECK(gz_keybinds_set(nes, "a", "k") == 0, "kb set (globalny plik)");
+    snprintf(gcfg, sizeof gcfg, "%s/Games/Nintendo/NES/A/config", home);
+    CHECK(gz_mkdirs(gcfg, 0755) == 0, "tworzę <gra>/config (jak przy starcie gry)");
+    char kv[32];
+    CHECK(gz_keybinds_get(nes, "a", kv, sizeof kv) == 0 && !strcmp(kv, "k"),
+          "kb get: globalny binding niewidoczny po migracji? NIE — fallback działa");
+    CHECK(gz_keybinds_set(nes, "a", NULL) == 0, "kb clear");
+    CHECK(gz_keybinds_get(nes, "a", kv, sizeof kv) != 0, "kb clear czyści oba pliki");
+
+    /* --- per-game config dir (osobny folder każdej gry) --- */
+    char gcd[560];
+    CHECK(gz_game_config_dir(nes, gcd, sizeof gcd) == 0 &&
+          strstr(gcd, "NES/A/config") != NULL, "game_config_dir = <gra>/config");
+
+    /* --- i18n: zh/ja + odmiana --- */
+    gz_i18n_set("zh");
+    CHECK(!strcmp(gz_tr("Settings", "Ustawienia"), "\u8BBE\u7F6E"), "zh: Settings = 设置");
+    char g24[48];
+    gz_i18n_games(g24, sizeof g24, 24);
+    CHECK(strstr(g24, "24") && strstr(g24, "\u4E2A\u6E38\u620F") != NULL, "zh: 24 个游戏");
+    gz_i18n_set("ja");
+    CHECK(!strcmp(gz_tr("Settings", "Ustawienia"), "\u8A2D\u5B9A"), "ja: Settings = 設定");
+    CHECK(!strcmp(gz_tr("Settings", "Ustawienia"), gz_tr("Settings", "Ustawienia")), "ja stabilne");
+    gz_i18n_set("de");   /* nieznany → EN */
+    CHECK(!strcmp(gz_tr("Settings", "Ustawienia"), "Settings"), "nieznany język → EN");
+    gz_i18n_set("pl");
+    CHECK(!strcmp(gz_tr("Settings", "Ustawienia"), "Ustawienia"), "pl działa jak dotąd");
+    gz_i18n_set("en");
+
+    /* --- renderer CJK (font z Unifont) --- */
+    CHECK(GZ_CJK_COUNT > 100, "font CJK wbudowany (setki glifów)");
+    CHECK(gz_cjk_glyph_find(0x4E2D) != NULL, "glif 中 obecny");
+    gz_font_set_wide(1);
+    CHECK(gz_font_line_h(1) == 16, "tryb szeroki: wiersz 16 px");
+    CHECK(gz_text_width("\u4E2D\u6587", 1) == 32, "szerokość 2 znaków CJK = 32 px");
+    CHECK(gz_text_width("ab", 1) == 16, "szerokość ASCII bez zmian");
+    gz_canvas *cv = gz_canvas_new(64, 32);
+    CHECK(cv && gz_draw_text(cv, 0, 0, "\u4E2D\u6587", 0xFFFF, 1) == 32, "rysowanie CJK");
+    gz_canvas_free(cv);
+    gz_font_set_wide(0);
+    CHECK(gz_font_line_h(1) == 8, "powrót do trybu wąskiego");
+
+    gz_config_free(&cfg);
+    char cmd[500];
+    snprintf(cmd, sizeof cmd, "rm -rf %s", home);
+    if (system(cmd) != 0) {}
+    unsetenv("GAMEHUB_HOME");
+}
+
+
+/* ---------------- aktualizacja zdalna (--update) ---------------- */
+static void test_update(void) {
+    /* --- porównywanie wersji --- */
+    CHECK(gz_update_cmp_ver("0.1.0", "0.2.0") == -1, "cmp: 0.1.0 < 0.2.0");
+    CHECK(gz_update_cmp_ver("v0.2.0", "0.2.0") == 0, "cmp: prefiks v ignorowany");
+    CHECK(gz_update_cmp_ver("0.10.0", "0.9.0") == 1, "cmp: 0.10 > 0.9 (nie leksykograficznie)");
+    CHECK(gz_update_cmp_ver("1.2", "1.2.1") == -1, "cmp: 1.2 < 1.2.1");
+    CHECK(gz_update_cmp_ver("0.2.0-beta1", "0.2.0") == 0, "cmp: sufiks ignorowany");
+    CHECK(gz_update_cmp_ver("0.2.0", "0.2.0") == 0, "cmp: równe");
+
+    /* --- parsowanie odpowiedzi GitHub API releases/latest --- */
+    const char *json =
+        "{\"tag_name\": \"v0.3.0\", \"name\": \"v0.3.0\", \"assets\": ["
+        "{\"name\": \"gamehub-zero_0.3.0_amd64.deb\","
+        " \"browser_download_url\": \"https://x/amd64.deb\"},"
+        "{\"name\": \"gamehub-zero_0.3.0_arm64.deb\","
+        " \"browser_download_url\": \"https://x/arm64.deb\"},"
+        "{\"name\": \"SHA256SUMS\","
+        " \"browser_download_url\": \"https://x/SHA256SUMS\"}]}";
+    gz_release_info rel;
+    CHECK(gz_update_parse_latest(json, strlen(json), "arm64", &rel) == 0, "parse arm64 OK");
+    CHECK(!strcmp(rel.ver, "0.3.0") && !strcmp(rel.tag, "v0.3.0"), "parse: wersja i tag");
+    CHECK(!strcmp(rel.deb_name, "gamehub-zero_0.3.0_arm64.deb"), "parse: nazwa deb arm64");
+    CHECK(strstr(rel.deb_url, "arm64.deb") != NULL, "parse: url deb arm64");
+    CHECK(strstr(rel.sums_url, "SHA256SUMS") != NULL, "parse: url SHA256SUMS");
+    CHECK(gz_update_parse_latest(json, strlen(json), "amd64", &rel) == 0 &&
+          strstr(rel.deb_url, "amd64.deb") != NULL, "parse amd64 OK");
+    CHECK(gz_update_parse_latest(json, strlen(json), "mips", &rel) == -1,
+          "parse: brak deb dla arch -> blad");
+    CHECK(gz_update_parse_latest("to nie json", 11, "arm64", &rel) == -1,
+          "parse: smieci -> blad");
+
+    /* --- pełny przepływ z fake curl/sha256sum/dpkg (bez sieci!) --- */
+    char root[] = "/tmp/gz-upd-XXXXXX";
+    if (!mkdtemp(root)) { CHECK(0, "mkdtemp update"); return; }
+    char cmd[2048];
+    snprintf(cmd, sizeof cmd,
+        "mkdir -p %s/bin %s/tmp && "
+        "cat > %s/bin/curl <<'EOF'\n"
+        "#!/bin/sh\n"
+        "# fake curl: -o <plik> <url>\n"
+        "while [ $# -gt 1 ]; do\n"
+        "  if [ \"$1\" = -o ]; then OUT=\"$2\"; shift; fi\n"
+        "  shift\n"
+        "done\n"
+        "URL=\"$1\"\n"
+        "case \"$URL\" in\n"
+        "  *releases/latest) cat \"$FAKE_JSON\" > \"$OUT\";;\n"
+        "  *SHA256SUMS) echo \"abc123  gamehub-zero_9.9.9_arm64.deb\" > \"$OUT\";;\n"
+        "  *.deb) echo FAKEDEB > \"$OUT\";;\n"
+        "esac\n"
+        "EOF\n"
+        "cat > %s/bin/sha256sum <<'EOF'\n"
+        "#!/bin/sh\n"
+        "echo \"abc123  $1\"\n"
+        "EOF\n"
+        "cat > %s/bin/dpkg <<'EOF'\n"
+        "#!/bin/sh\n"
+        "echo \"$@\" >> \"$FAKE_DPKG_LOG\"\n"
+        "EOF\n"
+        "chmod +x %s/bin/curl %s/bin/sha256sum %s/bin/dpkg && "
+        "printf '{\"tag_name\":\"v9.9.9\",\"assets\":[{\"name\":\"gamehub-zero_9.9.9_arm64.deb\",\"browser_download_url\":\"https://x/a.deb\"},{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://x/SUMS\"}]}' > %s/rel.json && "
+        ": > %s/dpkg.log",
+        root, root, root, root, root, root, root, root, root, root, root);
+    CHECK(system(cmd) == 0, "fake narzędzia update");
+
+    char fakejson[600], fakelog[600], faketmp[600], fakebin[600];
+    snprintf(fakejson, sizeof fakejson, "%s/rel.json", root);
+    snprintf(fakelog, sizeof fakelog, "%s/dpkg.log", root);
+    snprintf(faketmp, sizeof faketmp, "%s/tmp", root);
+    snprintf(fakebin, sizeof fakebin, "%s/bin", root);
+    char oldpath[4096];
+    snprintf(oldpath, sizeof oldpath, "%s", getenv("PATH") ? getenv("PATH") : "");
+    char newpath[4200];
+    snprintf(newpath, sizeof newpath, "%s:%s", fakebin, oldpath);
+    setenv("PATH", newpath, 1);
+    setenv("FAKE_JSON", fakejson, 1);
+    setenv("FAKE_DPKG_LOG", fakelog, 1);
+    setenv("GAMEHUB_UPDATE_TMP", faketmp, 1);
+    setenv("GAMEHUB_UPDATE_ARCH", "arm64", 1);
+    char fakdpkg[700];
+    snprintf(fakdpkg, sizeof fakdpkg, "%s/bin/dpkg", root);
+    setenv("GAMEHUB_UPDATE_DPKG", fakdpkg, 1);
+
+    /* wyciszamy stdout na czas komunikatów --update */
+    fflush(stdout);
+    int saved_out = dup(1);
+    FILE *devnull = fopen("/dev/null", "w");
+    dup2(fileno(devnull), 1);
+
+    setenv("GAMEHUB_UPDATE_DRYRUN", "1", 1);
+    int r_full = gz_update_run(0);       /* pełny, ale bez instalacji (dry run) */
+    int r_chk  = gz_update_run(1);       /* tylko sprawdzenie */
+    unsetenv("GAMEHUB_UPDATE_DRYRUN");
+    int r_inst = gz_update_run(0);       /* pełny z fake dpkg */
+    /* starsza wersja w „release" = jesteśmy aktualni */
+    FILE *f = fopen(fakejson, "w");
+    if (f) {
+        fputs("{\"tag_name\":\"v0.0.1\",\"assets\":[{\"name\":\"gamehub-zero_0.0.1_arm64.deb\",\"browser_download_url\":\"https://x/a.deb\"}]}", f);
+        fclose(f);
+    }
+    int r_cur = gz_update_run(0);
+
+    fflush(stdout);
+    dup2(saved_out, 1);
+    close(saved_out);
+    fclose(devnull);
+
+    CHECK(r_full == 1, "update dry-run: nowsza wersja pobrana");
+    CHECK(r_chk == 1, "update --update-check: raportuje nowszą");
+    CHECK(r_inst == 1, "update: instalacja przez (fake) dpkg");
+    CHECK(r_cur == 0, "update: aktualna wersja -> 0");
+    /* fake dpkg dostał -i <ścieżka.deb> */
+    char dl[600] = "";
+    f = fopen(fakelog, "r");
+    if (f) { if (!fgets(dl, sizeof dl, f)) dl[0] = 0; fclose(f); }
+    CHECK(strstr(dl, "-i") && strstr(dl, "gamehub-zero_9.9.9_arm64.deb"),
+          "update: dpkg -i właściwy plik");
+    /* pobrany fake .deb istnieje w tmp */
+    char debp[700];
+    snprintf(debp, sizeof debp, "%s/gamehub-zero_9.9.9_arm64.deb", faketmp);
+    f = fopen(debp, "r");
+    CHECK(f != NULL, "update: pakiet pobrany do katalogu tymczasowego");
+    if (f) fclose(f);
+
+    setenv("PATH", oldpath, 1);
+    unsetenv("FAKE_JSON"); unsetenv("FAKE_DPKG_LOG"); unsetenv("GAMEHUB_UPDATE_TMP");
+    unsetenv("GAMEHUB_UPDATE_ARCH");
+    unsetenv("GAMEHUB_UPDATE_DPKG");
+    snprintf(cmd, sizeof cmd, "rm -rf %s", root);
+    if (system(cmd) != 0) { /* sprzątanie najlepszych starań */ }
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -1523,6 +2116,7 @@ int main(void) {
     test_util_formats();
     test_library();
     test_library_dedupe();
+    test_library_samename();
     test_config();
     test_paths();
     test_migrate();
@@ -1532,11 +2126,15 @@ int main(void) {
     test_render();
     test_font();
     test_backend();
+    test_dosbox_subdir();
+    test_shift_release();
     test_i18n();
     test_reprobe();
     test_log_prune();
     test_core_find();
     test_ui_nav();
+    test_nowe_funkcje();
+    test_update();
     test_input_fn_arrows();
     test_check();
     test_watch();

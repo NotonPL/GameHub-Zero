@@ -11,7 +11,9 @@ typedef struct gz_backend {
     const char  *name;
     const char **platforms;    /* NULL-terminated */
     const char  *exe;          /* główna nazwa binarki w PATH */
-    const char  *exe_alt[4];   /* alternatywy (absolutne ścieżki / warianty nazwy) */
+    const char  *exe_alt[8];   /* alternatywy (absolutne ścieżki / warianty nazwy) */
+    const char  *apt_pkg;      /* pakiet apt do komunikatu „brak emulatora"
+                                * (NIE nazwa binarki: x64sc→vice, fuse→fuse-emulator) */
     const char **required_bios;
     const char  *notes;
     /* wynik detekcji (uzupełnia gz_backend_probe_all) */
@@ -31,6 +33,21 @@ gz_backend *gz_backend_by_id(const char *id);
 
 /* Detekcja: PATH + warianty + krótki probe wersji. */
 int gz_backend_probe_all(void);
+
+/* jw., z configem: `backends.exe.<id>` (np. backends.exe.scummvm) wymusza
+ * własną ścieżkę binarki — wygrywa nad PATH/wariantami (snap, flatpak,
+ * instalacja lokalna użytkownika). cfg może być NULL. */
+int gz_backend_probe_all_cfg(const gz_config *cfg);
+
+/* Ścieżki do przeglądania/edycji configu emulatora (zakładka Emulators):
+ * config_dir  — katalog konfiguracji/tworzony ~/Games/Config/<id>;
+ *                gdy backend znaleziony, preferowany jest katalog jego
+ *                binarki (plik binarny użytkownik chce widzieć w browserze).
+ * config_file — główny plik configu (retroarch: append.cfg, scummvm:
+ *                scummvm.ini z ~/.config, dosbox: pierwszy *.conf gry),
+ * tworzony jako pusty gdy brak — zawsze istnieje po wywołaniu. */
+int gz_backend_config_dir(const gz_backend *b, char *out, size_t outsz);
+int gz_backend_config_file(const gz_backend *b, char *out, size_t outsz);
 
 /* Wybór backendu: ręczny wybór (backend_override) > config default per platforma > NULL. */
 const char *gz_backend_pick(const char *platform, const char *backend_override,
@@ -53,12 +70,6 @@ const char *gz_recommended_bios(const char *platform);
 
 /* Katalog rdzeni libretro (szukany w znanych miejscach). */
 const char *gz_core_dir(void);
-/* Szuka <core>.so we wszystkich katalogach (env, config, system,
- * gamehub-zero-cores). Zwraca1 i wpisuje pełną ścieżkę do out. */
-int gz_core_find(const char *core, char *out, size_t outsz);
-/* Szuka <core>.so we wszystkich katalogach (env, config, system,
- * gamehub-zero-cores). Zwraca1 i wpisuje pełną ścieżkę do out. */
-int gz_core_find(const char *core, char *out, size_t outsz);
 /* Szuka <core>.so we wszystkich katalogach (env, config, system,
  * gamehub-zero-cores). Zwraca1 i wpisuje pełną ścieżkę do out. */
 int gz_core_find(const char *core, char *out, size_t outsz);

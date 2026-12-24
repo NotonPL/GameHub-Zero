@@ -5,15 +5,22 @@
 #include "gz_log.h"
 
 #include <linux/input.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+/* Wszystkie akcje RetroPada mapowalne w UI: 12 podstawowych + ramiona
+ * 2/3 + 8 kierunków gałek analogowych (l_up…r_right) — „dosłownie wszystkie
+ * klawisze do dowolnej akcji” (24 pozycje; każda → dowolny klawisz). */
 const char *const GZ_KB_BUTTONS[] = {
     "a", "b", "y", "x", "l", "r", "start", "select",
     "up", "down", "left", "right",
-    "l2", "r2", "l3", "r3", NULL   /* Fala 4: ramiona2/3 — bez domyślnych */
+    "l2", "r2", "l3", "r3",
+    "l_up", "l_down", "l_left", "l_right",
+    "r_up", "r_down", "r_left", "r_right",
+    NULL
 };
 
 /* Domyślne klawiatury GameHub (BEZ Fn — żądanie: w grach nic nie wymaga
@@ -78,12 +85,12 @@ static gz_json *kb_load(const char *path) {
     return j;
 }
 
-int gz_keybinds_get(const char *game_path, const char *btn, char *out, size_t n) {
-    if (!game_path || !btn || !out || !n) return -1;
-    char path[768];
-    kb_path_for(game_path, path, sizeof path);
+/* Odczyt z KONKRETNEGO pliku: per_game=1 → {btn: klucz} na korzeniu,
+ * per_game=0 → {game_path: {btn: klucz}}. */
+static int kb_get_from(const char *path, int per_game, const char *game_path,
+                       const char *btn, char *out, size_t n) {
     gz_json *root = kb_load(path);
-    gz_json *g = kb_is_per_game(game_path) ? root : gz_json_get(root, game_path);
+    gz_json *g = per_game ? root : gz_json_get(root, game_path);
     gz_json *v = g ? gz_json_get(g, btn) : NULL;
     const char *s = v ? gz_json_str(v, NULL) : NULL;
     int rc = -1;
@@ -93,6 +100,72 @@ int gz_keybinds_get(const char *game_path, const char *btn, char *out, size_t n)
     }
     gz_json_free(root);
     return rc;
+}
+
+int gz_keybinds_get(const char *game_path, const char *btn, char *out, size_t n) {
+    if (!game_path || !btn || !out || !n) return -1;
+    char path[768];
+    kb_path_for(game_path, path, sizeof path);
+    int per = kb_is_per_game(game_path);
+    if (kb_get_from(path, per, game_path, btn, out, n) == 0) return 0;
+    /* Fallback do drugiego pliku: katalog <gra>/config bywa tworzony przy
+     * pierwszym starcie gry (per-game config RetroArch) — keybindy zapisane
+     * wcześniej w globalnym Config/keybinds.json nie mogą przez to zniknąć. */
+    if (per) {
+        char global[768];
+        kb_path(global, sizeof global);
+        if (strcmp(global, path) != 0)
+            return kb_get_from(global, 0, game_path, btn, out, n);
+    }
+    return -1;
+}
+
+/* Usuwa nadpisanie btn z konkretnego pliku (per lub globalnego). */
+static void kb_clear_in_file(const char *path, int per, const char *game_path,
+                             const char *btn) {
+    gz_json *root = kb_load(path);
+    gz_json *nr = gz_json_new_obj();
+    int rn = (int)gz_json_len(root);
+    if (per) {
+        for (int i = 0; i < rn; i++) {
+            const char *k = gz_json_key_at(root, (size_t)i);
+            if (!k || !strcmp(k, btn)) continue;
+            char *t = gz_json_stringify(gz_json_at(root, (size_t)i), 0);
+            gz_json *cp = t ? gz_json_parse(t, strlen(t), NULL, 0) : NULL;
+            free(t);
+            if (cp) gz_json_obj_set(nr, k, cp);
+        }
+    } else {
+        for (int i = 0; i < rn; i++) {
+            const char *k = gz_json_key_at(root, (size_t)i);
+            if (!k) continue;
+            if (!strcmp(k, game_path)) {
+                gz_json *g = gz_json_at(root, (size_t)i);
+                gz_json *ng = gz_json_new_obj();
+                int gn = (int)gz_json_len(g);
+                for (int j = 0; j < gn; j++) {
+                    const char *bk = gz_json_key_at(g, (size_t)j);
+                    const char *bv = gz_json_str(gz_json_at(g, (size_t)j), NULL);
+                    if (bk && bv && strcmp(bk, btn))
+                        gz_json_obj_set(ng, bk, gz_json_new_str(bv));
+                }
+                if (gz_json_len(ng) > 0) gz_json_obj_set(nr, k, ng);
+                else gz_json_free(ng);
+            } else {
+                char *t = gz_json_stringify(gz_json_at(root, (size_t)i), 0);
+                gz_json *cp = t ? gz_json_parse(t, strlen(t), NULL, 0) : NULL;
+                free(t);
+                if (cp) gz_json_obj_set(nr, k, cp);
+            }
+        }
+    }
+    gz_json_free(root);
+    char *text = gz_json_stringify(nr, 1);
+    gz_json_free(nr);
+    if (text) {
+        gz_write_file(path, text, strlen(text));
+        free(text);
+    }
 }
 
 int gz_keybinds_set(const char *game_path, const char *btn, const char *ra_key) {
@@ -168,6 +241,24 @@ int gz_keybinds_set(const char *game_path, const char *btn, const char *ra_key) 
     gz_json_free(root);
     int rc = gz_write_file(path, text, strlen(text));
     free(text);
+    /* czyszczenie musi zdjąć nadpisanie także z drugiego pliku (inaczej
+     * fallback w get przywróciłby stary klawisz z globalnego/per-gra) */
+    if (rc == 0 && (!ra_key || !ra_key[0])) {
+        char other[768];
+        if (per) {
+            kb_path(other, sizeof other);
+            if (strcmp(other, path) != 0) kb_clear_in_file(other, 0, game_path, btn);
+        } else {
+            char gdir[512], cand[768];
+            struct stat st;
+            if (gz_game_dir(game_path, gdir, sizeof gdir) == 0) {
+                snprintf(cand, sizeof cand, "%s/config", gdir);
+                snprintf(other, sizeof other, "%s/keybinds.json", cand);
+                if (stat(cand, &st) == 0 && S_ISDIR(st.st_mode) && access(other, F_OK) == 0)
+                    kb_clear_in_file(other, 1, game_path, btn);
+            }
+        }
+    }
     if (rc == 0) GZ_INFO("keybinds: %s → %s = %s", game_path, btn,
                          ra_key && ra_key[0] ? ra_key : "(domyślny)");
     return rc;
@@ -243,4 +334,48 @@ const char *gz_ra_key_name(int keycode) {
     for (int i = 0; RA_KEYS[i].name; i++)
         if (RA_KEYS[i].code == keycode) return RA_KEYS[i].name;
     return NULL;   /* egzotyka bez nazwy w RA — pomijamy */
+}
+
+/* ---------------- wyszukiwarka (akcje i klawisze) ---------------- */
+
+/* Czy `hay` zawiera `needle` (case-insensitive, ASCII). */
+static int contains_ci(const char *hay, const char *needle) {
+    if (!hay || !needle) return 0;
+    if (!*needle) return 1;
+    size_t nl = strlen(needle);
+    for (const char *h = hay; *h; h++) {
+        size_t i = 0;
+        while (i < nl && h[i]) {
+            char a = h[i], b = needle[i];
+            if (a >= 'A' && a <= 'Z') a += 32;
+            if (b >= 'A' && b <= 'Z') b += 32;
+            if (a != b) break;
+            i++;
+        }
+        if (i == nl) return 1;
+    }
+    return 0;
+}
+
+int gz_keybinds_search_actions(const char *needle, const char *out[], int max) {
+    if (!out || max <= 0) return 0;
+    int n = 0;
+    for (int i = 0; GZ_KB_BUTTONS[i] && n < max; i++)
+        if (contains_ci(GZ_KB_BUTTONS[i], needle))
+            out[n++] = GZ_KB_BUTTONS[i];
+    return n;
+}
+
+int gz_keybinds_search_keys(const char *needle, char out[][32], int max) {
+    if (!out || max <= 0) return 0;
+    int n = 0;
+    for (size_t i = 0; i < sizeof RA_LETTERS / sizeof *RA_LETTERS && n < max; i++) {
+        char s[2] = { RA_LETTERS[i].ch, 0 };
+        if (contains_ci(s, needle))
+            snprintf(out[n++], 32, "%s", s);
+    }
+    for (int i = 0; RA_KEYS[i].name && n < max; i++)
+        if (contains_ci(RA_KEYS[i].name, needle))
+            snprintf(out[n++], 32, "%s", RA_KEYS[i].name);
+    return n;
 }

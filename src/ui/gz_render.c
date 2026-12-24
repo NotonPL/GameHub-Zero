@@ -58,14 +58,36 @@ void gz_draw_rect(gz_canvas *c, int x, int y, int w, int h, uint16_t color) {
     gz_vline(c, x + w - 1, y, h, color);
 }
 
+/* ---- tryb szeroki (zh/ja): glify CJK 16×16 ---- */
+
+static int g_wide = 0;
+
+static unsigned utf8_next(const char **s);
+static char translit(unsigned cp);
+
+void gz_font_set_wide(int on) { g_wide = on ? 1 : 0; }
+int  gz_font_wide(void) { return g_wide; }
+
+int gz_font_line_h(int scale) {
+    if (scale < 1) scale = 1;
+    return (g_wide ? 16 : GZ_FONT_H) * scale;
+}
+
+/* szerokość znaku (narrow=8, wide=16) w px przed skalowaniem */
+static int cp_is_wide(unsigned cp) {
+    if (cp < 0x2E80) return 0;
+    return gz_cjk_glyph_find(cp) != 0;
+}
+
 int gz_text_width(const char *text, int scale) {
     int n = 0;
     if (scale < 1) scale = 1;
-    /* normalizacja do ASCII przed liczeniem (jeden bajt = jeden znak) */
-    char norm[1024];
-    int len = gz_normalize_ascii(text, norm, sizeof norm);
-    for (int i = 0; i < len; i++) n++;
-    return n * GZ_FONT_W * scale;
+    if (!text) return 0;
+    while (*text) {
+        unsigned cp = utf8_next(&text);
+        n += (g_wide && cp_is_wide(cp)) ? 16 : GZ_FONT_W;
+    }
+    return n * scale;
 }
 
 /* ---- UTF-8 → ASCII (polskie znaki diakrytyczne itp.) ---- */
@@ -98,6 +120,22 @@ static char translit(unsigned cp) {
         case 0x17A: return 'z'; case 0x179: return 'Z'; /* ź Ź */
         case 0x17C: return 'z'; case 0x17B: return 'Z'; /* ż Ż */
         case 0x17E: return 'z'; case 0x17D: return 'Z'; /* ź/ž Ž */
+        case 0xE1: return 'a'; case 0xC1: return 'A';  /* á Á (es) */
+        case 0xE9: return 'e'; case 0xC9: return 'E';  /* é É (es/fr) */
+        case 0xED: return 'i'; case 0xCD: return 'I';  /* í Í */
+        case 0xFA: return 'u'; case 0xDA: return 'U';  /* ú Ú */
+        case 0xFC: return 'u'; case 0xDC: return 'U';  /* ü Ü */
+        case 0xF1: return 'n'; case 0xD1: return 'N';  /* ñ Ñ (es) */
+        case 0xE0: return 'a'; case 0xC0: return 'A';  /* à À (fr) */
+        case 0xE8: return 'e'; case 0xC8: return 'E';  /* è È */
+        case 0xEA: return 'e'; case 0xCA: return 'E';  /* ê Ê */
+        case 0xEB: return 'e'; case 0xCB: return 'E';  /* ë Ë */
+        case 0xEE: return 'i'; case 0xCE: return 'I';  /* î Î */
+        case 0xF4: return 'o'; case 0xD4: return 'O';  /* ô Ô */
+        case 0xF9: return 'u'; case 0xD9: return 'U';  /* ù Ù */
+        case 0xFB: return 'u'; case 0xDB: return 'U';  /* û Û */
+        case 0xE7: return 'c'; case 0xC7: return 'C';  /* ç Ç (fr) */
+        case 0x153: return 'o'; case 0x152: return 'O'; /* œ Œ (fr) */
         case 0x2013: case 0x2014: return '-';           /* – — */
         case 0x2026: return '.';                        /* … */
         case 0x2018: case 0x2019: return '\'';          /* ‘ ’ */
@@ -145,48 +183,94 @@ static void draw_char(gz_canvas *c, int x, int y, int ch, uint16_t color, int sc
     }
 }
 
+/* glif szeroki 16×16 (bit 15 = lewy) */
+static void draw_wide(gz_canvas *c, int x, int y, const gz_cjk_glyph *g,
+                      uint16_t color, int scale) {
+    for (int row = 0; row < 16; row++) {
+        unsigned bits = g->rows[row];
+        if (!bits) continue;
+        for (int col = 0; col < 16; col++) {
+            if (!(bits & (0x8000u >> col))) continue;
+            if (scale == 1) {
+                int px = x + col, py = y + row;
+                if (px >= 0 && px < c->w && py >= 0 && py < c->h)
+                    c->px[py * c->w + px] = color;
+            } else {
+                gz_fill_rect(c, x + col * scale, y + row * scale, scale, scale, color);
+            }
+        }
+    }
+}
+
+/* Rysuje jeden znak (kodpoint) na pozycji cx; zwraca przyrost szerokości.
+ * ASCII w trybie szerokim: wyśrodkowany pionowo w wierszu 16 px. */
+static int draw_cp(gz_canvas *c, int cx, int y, unsigned cp,
+                   uint16_t color, int scale) {
+    if (g_wide && cp >= 0x2E80) {
+        const gz_cjk_glyph *g = gz_cjk_glyph_find(cp);
+        if (g) {
+            draw_wide(c, cx, y, g, color, scale);
+            return 16 * scale;
+        }
+    }
+    int ch;
+    if (cp < 0x80) ch = (int)cp;
+    else {
+        char t = translit(cp);
+        ch = t ? (unsigned char)t : '?';
+    }
+    draw_char(c, cx, g_wide ? y + 4 * scale : y, ch, color, scale);
+    return GZ_FONT_W * scale;
+}
+
 int gz_draw_text(gz_canvas *c, int x, int y, const char *text,
                  uint16_t color, int scale) {
     if (scale < 1) scale = 1;
-    char norm[1024];
-    gz_normalize_ascii(text, norm, sizeof norm);
     int cx = x;
-    for (const char *s = norm; *s; s++) {
-        draw_char(c, cx, y, (unsigned char)*s, color, scale);
-        cx += GZ_FONT_W * scale;
-    }
+    const char *s = text ? text : "";
+    while (*s)
+        cx += draw_cp(c, cx, y, utf8_next(&s), color, scale);
     return cx - x;
 }
 
 int gz_draw_text_clip(gz_canvas *c, int x, int y, int max_w, const char *text,
                       uint16_t color, int scale) {
     if (scale < 1) scale = 1;
-    char norm[1024];
-    gz_normalize_ascii(text, norm, sizeof norm);
-    text = norm;
-    int cw = GZ_FONT_W * scale;
-    int max_chars = max_w / cw;
-    int len = (int)strlen(text);
-    if (len <= max_chars)
+    if (!text) return 0;
+    /* zmierz, ile pełnych znaków mieści się w max_w */
+    const char *s = text;
+    int w = 0, fit = 0;
+    const char *cut = text;
+    while (*s) {
+        const char *prev = s;
+        unsigned cp = utf8_next(&s);
+        int cw = (g_wide && cp_is_wide(cp)) ? 16 * scale : GZ_FONT_W * scale;
+        if (w + cw > max_w) { cut = prev; break; }
+        w += cw;
+        fit++;
+        cut = s;
+    }
+    int clipped = (*cut != 0);
+    if (!clipped)
         return gz_draw_text(c, x, y, text, color, scale);
-    if (max_chars < 2) return 0;
-    char tmp[1024];
-    int keep = max_chars - 1;
-    if (keep >= (int)sizeof tmp) keep = (int)sizeof tmp - 1;
-    memcpy(tmp, text, (size_t)keep);
-    tmp[keep] = 0;
-    strcat(tmp, "\x7F"); /* placeholder → rysowany jako '?' jeśli brak glifu */
-    /* rysuj ręcznie z kropkami */
+    /* zbyt długie: zostaw miejsce na wielokropek (3 kropki = 3*8*scale) */
+    int dots_w = 3 * GZ_FONT_W * scale;
     int cx = x;
-    for (int i = 0; i < keep; i++) {
-        draw_char(c, cx, y, (unsigned char)tmp[i], color, scale);
-        cx += cw;
+    s = text;
+    w = 0;
+    while (s < cut) {
+        const char *prev = s;
+        unsigned cp = utf8_next(&s);
+        int cw = (g_wide && cp_is_wide(cp)) ? 16 * scale : GZ_FONT_W * scale;
+        if (w + cw + dots_w > max_w) { s = prev; break; }
+        cx += draw_cp(c, cx, y, cp, color, scale);
+        w += cw;
     }
-    /* trzy kropki */
-    for (int i = 0; i < 3 && i < max_chars - keep; i++) {
-        draw_char(c, cx, y, '.', color, scale);
-        cx += cw;
+    for (int i = 0; i < 3 && w + GZ_FONT_W * scale <= max_w; i++) {
+        cx += draw_cp(c, cx, y, '.', color, scale);
+        w += GZ_FONT_W * scale;
     }
+    (void)fit;
     return cx - x;
 }
 

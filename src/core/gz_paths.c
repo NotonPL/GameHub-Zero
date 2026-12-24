@@ -17,10 +17,11 @@ static int g_ready = 0;
 static const char *const GAME_SUBDIRS[] = {
     "Nintendo/NES", "Nintendo/SNES", "Nintendo/GameBoy",
     "Nintendo/GameBoyColor", "Nintendo/GameBoyAdvance", "Nintendo/NintendoDS",
+    "Nintendo/N64",
     "Sega/MasterSystem", "Sega/GameGear", "Sega/MegaDrive",
     "Sony/PS1", "Sony/PSP",
     "DOS", "ScummVM", "Linux", "Other",
-    "C64", "ZX", "AtariST",
+    "C64", "ZX", "AtariST", "Amiga",
     "BIOS", "Saves", "States", "Screenshots", "Config", "Backups",
     NULL
 };
@@ -127,6 +128,14 @@ static void safe_component(const char *in, char *out, size_t outsz) {
         out[j++] = ch;
     }
     out[j] = 0;
+}
+
+int gz_game_config_dir(const char *game_path, char *out, size_t outsz) {
+    if (!game_path || !game_path[0] || !out || !outsz) return -1;
+    char gdir[512];
+    if (gz_game_dir(game_path, gdir, sizeof gdir) != 0) return -1;
+    snprintf(out, outsz, "%s/config", gdir);
+    return 0;
 }
 
 int gz_game_data_dir(int kind, const char *game_path, const char *platform,

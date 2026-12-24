@@ -34,7 +34,11 @@ gamehub-zero: $(LIB_OBJ) $(MAIN_OBJ) $(SQLITE_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
 
 %.o: %.c
-	$(CC) $(CFLAGS) $(CPPFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) $(CPPFLAGS) -MMD -MP -c -o $@ $<
+
+# zależności nagłówków — zmiana *.h przekompilowuje wszystkie pliki, które
+# go używają (wcześniej stary .o ze starą strukturą = cicha korupcja pamięci)
+-include $(LIB_OBJ:.o=.d) $(MAIN_OBJ:.o=.d)
 
 vendor/sqlite-amalgamation-master/sqlite3.o: $(SQLITE)
 	$(CC) $(CFLAGS) -w -O2 -c -o $@ $<
@@ -66,5 +70,5 @@ deb: gamehub-zero
 	./scripts/make_deb.sh
 
 clean:
-	rm -f $(LIB_OBJ) $(MAIN_OBJ) $(SQLITE_OBJ) gamehub-zero $(TEST_BIN)
+	rm -f $(LIB_OBJ) $(MAIN_OBJ) $(SQLITE_OBJ) gamehub-zero $(TEST_BIN) $(LIB_OBJ:.o=.d) $(MAIN_OBJ:.o=.d)
 	rm -rf dist

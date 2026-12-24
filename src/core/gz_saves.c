@@ -19,6 +19,10 @@ int gz_saves_ensure(const char *game_path, const char *platform,
     if (gz_game_data_dir(1, game_path, platform, game_name, dir, sizeof dir) != 0)
         return -1;
     if (gz_mkdirs(dir, 0755) != 0) return -1;
+    /* osobny katalog configu gry: <gra>/config — obok saves/states,
+     * żeby KAŻDA gra miała komplet łatwo dostępnych, edytowalnych plików */
+    if (gz_game_config_dir(game_path, dir, sizeof dir) == 0)
+        gz_mkdirs(dir, 0755);   /* niekrytyczne: brak nie blokuje startu gry */
     return 0;
 }
 

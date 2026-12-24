@@ -9,3 +9,14 @@ const uint8_t *gz_font_glyph(int ch);   /* ch<128; inaczej '?' */
 #define GZ_FONT_W 8
 #define GZ_FONT_H 8
 #endif
+
+/* ---- CJK: glify szerokie 16×16 (podzbiór GNU Unifont, OFL/GPL+font exc.)
+ * Generowane przez scripts/make_cjk_font.py do gz_font_cjk.c — tylko znaki
+ * faktycznie użyte w tłumaczeniach zh/ja (setki, nie tysiące). ---- */
+typedef struct {
+    unsigned short cp;        /* kod Unicode */
+    unsigned short rows[16];  /* 16 wierszy, bit 15 = skrajnie lewy piksel */
+} gz_cjk_glyph;
+
+const gz_cjk_glyph *gz_cjk_glyph_find(unsigned cp);  /* NULL = brak glifu */
+extern const int GZ_CJK_COUNT;                        /* rozmiar tabeli */

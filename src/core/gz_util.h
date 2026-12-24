@@ -47,6 +47,9 @@ int    gz_write_file(const char *path, const char *data, size_t len);
 int    gz_mkdirs(const char *path, int mode);                        /* 0=ok */
 bool   gz_file_exists(const char *path);
 bool   gz_is_dir(const char *path);
+/* Uruchomienie procesu bez powłoki: fork + execvp + wait, stdio → /dev/null.
+ * Zwraca 0, gdy proces zakończył się kodem 0. */
+int    gz_run_argv(char *const argv[]);
 
 /* ---- stringi ---- */
 bool   gz_starts_with(const char *s, const char *prefix);

@@ -21,3 +21,10 @@ int gz_keybinds_set(const char *game_path, const char *btn, const char *ra_key);
 const char *gz_ra_key_name(int keycode);
 
 #endif
+
+/* ---- wyszukiwarka bindowań (ekran Keybinds: szukaj akcji/klawisza) ---- */
+/* Akcje (z GZ_KB_BUTTONS) pasujące do tekstu needle (substring, bez
+ * wielkości liter). Zwraca liczbę; out[] = wskaźniki do stałych nazw. */
+int gz_keybinds_search_actions(const char *needle, const char *out[], int max);
+/* Nazwy klawiszy RetroArch pasujące do needle (out[i] ≤31 znaków). */
+int gz_keybinds_search_keys(const char *needle, char out[][32], int max);

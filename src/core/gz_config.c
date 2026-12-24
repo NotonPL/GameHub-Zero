@@ -32,6 +32,8 @@ gz_json *gz_config_defaults(void) {
     gz_json_obj_set(defs, "gb", gz_json_new_str("retroarch"));
     gz_json_obj_set(defs, "gbc", gz_json_new_str("retroarch"));
     gz_json_obj_set(defs, "gba", gz_json_new_str("retroarch"));
+    gz_json_obj_set(defs, "n64", gz_json_new_str("mupen64plus"));
+    gz_json_obj_set(defs, "amiga", gz_json_new_str("fs-uae"));
     gz_json_obj_set(defs, "sms", gz_json_new_str("retroarch"));
     gz_json_obj_set(defs, "gg", gz_json_new_str("retroarch"));
     gz_json_obj_set(defs, "md", gz_json_new_str("retroarch"));
@@ -41,8 +43,9 @@ gz_json *gz_config_defaults(void) {
     gz_json_obj_set(defs, "lynx", gz_json_new_str("retroarch"));
     gz_json_obj_set(defs, "ws", gz_json_new_str("retroarch"));
     gz_json_obj_set(defs, "ngp", gz_json_new_str("retroarch"));
-    gz_json_obj_set(defs, "nds", gz_json_new_str("retroarch"));
-    gz_json_obj_set(defs, "psp", gz_json_new_str("retroarch"));
+    /* NDS/PSP celowo BEZ backendu — docs/platforms.md: „poza zakresem /
+     * nie wdrażamy (A53@1GHz)". Gra jest widoczna w bibliotece, a start
+     * pokazuje jawny komunikat zamiast czarnego ekranu (RA bez rdzenia). */
     gz_json_obj_set(defs, "a2600", gz_json_new_str("stella"));
     gz_json_obj_set(defs, "c64", gz_json_new_str("vice"));
     gz_json_obj_set(defs, "zx", gz_json_new_str("fuse"));
@@ -57,6 +60,8 @@ gz_json *gz_config_defaults(void) {
     gz_json_obj_set(cores, "gb", gz_json_new_str("gambatte_libretro"));
     gz_json_obj_set(cores, "gbc", gz_json_new_str("gambatte_libretro"));
     gz_json_obj_set(cores, "gba", gz_json_new_str("mgba_libretro"));
+    gz_json_obj_set(cores, "n64", gz_json_new_str("mupen64plus_next_libretro"));
+    gz_json_obj_set(cores, "amiga", gz_json_new_str("puae_libretro"));
     gz_json_obj_set(cores, "sms", gz_json_new_str("genesis_plus_gx_libretro"));
     gz_json_obj_set(cores, "gg", gz_json_new_str("genesis_plus_gx_libretro"));
     gz_json_obj_set(cores, "md", gz_json_new_str("genesis_plus_gx_libretro"));
@@ -81,7 +86,18 @@ gz_json *gz_config_defaults(void) {
     gz_json_obj_set(ui, "theme", gz_json_new_str("dark"));
     gz_json_obj_set(ui, "list_mode", gz_json_new_str("list"));
     gz_json_obj_set(ui, "language", gz_json_new_str("en"));
+    /* czas wyświetlania potwierdzenia „naciśnij 2× Esc" w grze (s) */
+    gz_json_obj_set(ui, "esc_hint_seconds", gz_json_new_num(2));
+    /* splash przy starcie: czas w ms (0 = pomiń) */
+    gz_json_obj_set(ui, "splash_ms", gz_json_new_num(900));
     gz_json_obj_set(r, "ui", ui);
+
+    /* kontrolery: mapa przycisków pada (indeks = akcja, wartość = przycisk
+     * evdev pada: 0=A…7=Start, -1=brak). 0xff = domyślna mapa. */
+    gz_json *input = gz_json_new_obj();
+    gz_json_obj_set(input, "pad_enabled", gz_json_new_bool(1));
+    gz_json_obj_set(input, "pad_map", gz_json_new_str("default"));
+    gz_json_obj_set(r, "input", input);
 
     return r;
 }
@@ -200,22 +216,20 @@ void gz_config_set_str(gz_config *c, const char *key, const char *val) {
     if (leaf->type == GZ_JSON_STR) {
         free(leaf->str);
         leaf->str = gz_strdup(val);
-    } else {
-        /* zamień liść */
-        gz_json *parent = walk_create(c->root, key); /* istnieje */
-        /* prosty wariant: usunięcie i dodanie wymaga klucza rodzica — zaimplementujmy lokalnie */
-        (void)parent;
-        /* fallback: jeśli typ inny, nadpisz przez set na rodzicu */
-        /* rozbij klucz */
-        char buf[256];
-        snprintf(buf, sizeof buf, "%s", key);
-        char *slash = strrchr(buf, '.');
-        if (slash) {
-            *slash = 0;
-            gz_json *p = walk_create(c->root, buf);
-            if (p && p->type == GZ_JSON_OBJ)
-                gz_json_obj_set(p, slash + 1, gz_json_new_str(val));
-        }
+        return;
+    }
+    /* liść innego typu — nadpisz przez set na rodzicu (także dla kluczy
+     * bez kropki: rodzicem jest root) */
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", key);
+    char *slash = strrchr(buf, '.');
+    if (slash) {
+        *slash = 0;
+        gz_json *p = walk_create(c->root, buf);
+        if (p && p->type == GZ_JSON_OBJ)
+            gz_json_obj_set(p, slash + 1, gz_json_new_str(val));
+    } else if (c->root && c->root->type == GZ_JSON_OBJ) {
+        gz_json_obj_set(c->root, key, gz_json_new_str(val));
     }
 }
 
@@ -233,5 +247,7 @@ void gz_config_set_int(gz_config *c, const char *key, int val) {
         gz_json *p = walk_create(c->root, buf);
         if (p && p->type == GZ_JSON_OBJ)
             gz_json_obj_set(p, slash + 1, gz_json_new_num(val));
+    } else if (c->root && c->root->type == GZ_JSON_OBJ) {
+        gz_json_obj_set(c->root, key, gz_json_new_num(val));
     }
 }

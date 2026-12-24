@@ -46,10 +46,16 @@ jobs:
           PY
           readelf -l gamehub-zero-aarch64 | grep -q INTERP && { echo "nie jest statyczna"; exit 1; } || echo "statyczna OK"
 
-      - name: Pakiet .deb dla APPLaunch
+      - name: Rdzenie libretro (buildbot) — do głównego .deb i osobnego
+        run: |
+          sudo apt-get install -y unzip
+          ./scripts/fetch_cores.sh cores
+
+      - name: Pakiet .deb dla APPLaunch (z dołączonymi rdzeniami)
         run: |
           sudo apt-get install -y dpkg-dev
-          BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
+          CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
+          cd dist && sha256sum *.deb > SHA256SUMS && cd ..
 
       - uses: actions/upload-artifact@v4
         with:
@@ -57,11 +63,11 @@ jobs:
           path: |
             gamehub-zero-aarch64
             dist/*.deb
+            dist/SHA256SUMS
+            # główny .deb zawiera rdzenie w /usr/share/gamehub-zero/cores
 
-      - name: Rdzenie libretro (buildbot → gamehub-zero-cores.deb)
+      - name: Rdzenie libretro (osobny gamehub-zero-cores.deb)
         run: |
-          sudo apt-get install -y unzip
-          ./scripts/fetch_cores.sh cores
           ./scripts/make_cores_deb.sh
 
       - uses: actions/upload-artifact@v4

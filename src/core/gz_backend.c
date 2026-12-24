@@ -21,11 +21,16 @@
 
 /* ---------------- wbudowane deskryptory ---------------- */
 
-/* RetroArch obsługuje wszystkie platformy libretro naraz (NES…PS1). */
+/* RetroArch obsługuje wszystkie platformy libretro naraz (NES…PS1).
+ * NDS/PSP CELOWO poza listą — docs/platforms.md: „nie wdrażamy /
+ * poza zakresem" (A53@1GHz). Wcześniej figurowały tu bez rdzeni
+ * w configu → start gry odpalał RetroArch bez -L (czarny ekran/menu)
+ * zamiast jawnego komunikatu „brak backendu". */
 static const char *PLAT_RETRO[] = { "nes", "snes", "gb", "gbc", "gba",
-                                   "sms", "gg", "md", "ps1",
+                                   "n64", "sms", "gg", "md", "ps1",
+                                   "amiga",
                                    "pce", "a2600", "a7800", "lynx", "ws",
-                                   "ngp", "nds", "psp", NULL };
+                                   "ngp", NULL };
 static const char *PLAT_DOS[]      = { "dos", NULL };
 static const char *PLAT_SCUMM[]    = { "scummvm", NULL };
 static const char *PLAT_LINUX[]    = { "linux", NULL };
@@ -33,6 +38,8 @@ static const char *PLAT_C64[]      = { "c64", NULL };
 static const char *PLAT_ZX[]       = { "zx", NULL };
 static const char *PLAT_ST[]       = { "atarist", NULL };
 static const char *PLAT_A2600[]    = { "a2600", NULL };
+static const char *PLAT_N64[]      = { "n64", NULL };
+static const char *PLAT_AMIGA[]    = { "amiga", NULL };
 
 /* Rekomendowane (nie wymagane) pliki BIOS — informacja dla UI, nie blokują startu. */
 const char *gz_recommended_bios(const char *platform) {
@@ -50,6 +57,7 @@ static gz_backend BUILTINS[] = {
         .exe = "retroarch",
         .exe_alt = { "/usr/bin/retroarch", "/usr/local/bin/retroarch",
                      "/opt/retroarch/bin/retroarch", NULL },
+        .apt_pkg = "retroarch",
         .required_bios = NULL,
         .notes = "libretro cores: NES, SNES, GB, GBC, GBA, SMS, GG, MD, PS1",
     },
@@ -58,15 +66,38 @@ static gz_backend BUILTINS[] = {
         .platforms = PLAT_DOS,
         .exe = "dosbox",
         .exe_alt = { "/usr/bin/dosbox", "/usr/bin/dosbox-staging",
-                     "/usr/local/bin/dosbox", NULL },
+                     "/usr/local/bin/dosbox", "/snap/bin/dosbox",
+                     "/snap/bin/dosbox-staging", NULL },
+        .apt_pkg = "dosbox",
         .required_bios = NULL,
         .notes = "DOS games: EXE, COM, BAT, ZIP (with .exe/.com/.bat inside)",
+    },
+    {
+        /* DOSBox-X: wariant z pełniejszą emulacją (Tandy/PC-98, GUS,
+         * montowanie obrazów). Alternatywny backend dla DOS — użytkownik
+         * wybiera go w Settings (backends.default.dos=dosbox-x). */
+        .id = "dosbox-x", .name = "DOSBox-X",
+        .platforms = PLAT_DOS,
+        .exe = "dosbox-x",
+        .exe_alt = { "/usr/bin/dosbox-x", "/usr/local/bin/dosbox-x",
+                     "/snap/bin/dosbox-x", NULL },
+        .apt_pkg = "dosbox-x",
+        .required_bios = NULL,
+        .notes = "DOS games (alternative to DOSBox: Tandy, GUS, PC-98)",
     },
     {
         .id = "scummvm", .name = "ScummVM",
         .platforms = PLAT_SCUMM,
         .exe = "scummvm",
-        .exe_alt = { "/usr/bin/scummvm", "/usr/local/bin/scummvm", NULL },
+        /* Debian: /usr/games/scummvm (brak w PATH aplikacji GUI);
+         * snap i flatpak trzymają binarki w innych miejscach — skarga
+         * „nie wykrywa ScummVM" mimo zainstalowanego pakietu. */
+        .exe_alt = { "/usr/bin/scummvm", "/usr/local/bin/scummvm",
+                     "/usr/games/scummvm", "/usr/local/games/scummvm",
+                     "/snap/bin/scummvm",
+                     "/var/lib/flatpak/exports/bin/org.scummvm.ScummVM",
+                     NULL },
+        .apt_pkg = "scummvm",
         .required_bios = NULL,
         .notes = "Adventure games compatible with ScummVM",
     },
@@ -75,6 +106,7 @@ static gz_backend BUILTINS[] = {
         .platforms = PLAT_C64,
         .exe = "x64sc",
         .exe_alt = { "x64", "/usr/bin/x64sc", "/usr/bin/x64", NULL },
+        .apt_pkg = "vice",   /* binarka x64sc, ale PAKIET nazywa się vice */
         .required_bios = NULL,
         .notes = "Commodore 64: D64, D71, D81, G64, PRG, P00",
     },
@@ -83,6 +115,8 @@ static gz_backend BUILTINS[] = {
         .platforms = PLAT_ZX,
         .exe = "fuse",
         .exe_alt = { "/usr/bin/fuse", "/usr/local/bin/fuse", NULL },
+        /* „apt install fuse" instaluje SYSTEM PLIKÓW fuse, nie emulator! */
+        .apt_pkg = "fuse-emulator",
         .required_bios = NULL,
         .notes = "ZX Spectrum: Z80, SNA, TAP, TZX, DSK",
     },
@@ -91,6 +125,7 @@ static gz_backend BUILTINS[] = {
         .platforms = PLAT_ST,
         .exe = "hatari",
         .exe_alt = { "/usr/bin/hatari", "/usr/local/bin/hatari", NULL },
+        .apt_pkg = "hatari",
         .required_bios = NULL,
         .notes = "Atari ST: ST, STX, MSA, DIM",
     },
@@ -99,13 +134,38 @@ static gz_backend BUILTINS[] = {
         .platforms = PLAT_A2600,
         .exe = "stella",
         .exe_alt = { "/usr/bin/stella", "/usr/local/bin/stella", NULL },
+        .apt_pkg = "stella",
         .required_bios = NULL,
         .notes = "Atari 2600: obrazy ROM A26",
+    },
+    {
+        /* Mupen64Plus: osobny emulator N64 (obok rdzeni libretro) —
+         * często szybszy na A53 niż parallel_n64/mupen64plus_next. */
+        .id = "mupen64plus", .name = "Mupen64Plus",
+        .platforms = PLAT_N64,
+        .exe = "mupen64plus",
+        .exe_alt = { "/usr/bin/mupen64plus", "/usr/games/mupen64plus",
+                     "/usr/local/bin/mupen64plus", NULL },
+        .apt_pkg = "mupen64plus-ui-console",
+        .required_bios = NULL,
+        .notes = "Nintendo 64: N64, Z64, V64 (native emulator, often faster than libretro cores on A53)",
+    },
+    {
+        /* FS-UAE: emulator Amigi (ADF/ADZ/DMS) z pełnym workbenchiem. */
+        .id = "fs-uae", .name = "FS-UAE",
+        .platforms = PLAT_AMIGA,
+        .exe = "fs-uae",
+        .exe_alt = { "/usr/bin/fs-uae", "/usr/local/bin/fs-uae",
+                     "/usr/games/fs-uae", NULL },
+        .apt_pkg = "fs-uae",
+        .required_bios = NULL,
+        .notes = "Amiga: ADF, ADZ, DMS (optional: Kickstart ROM in Games/BIOS)",
     },
     {
         .id = "linux", .name = "Native game (Linux ARM64)",
         .platforms = PLAT_LINUX,
         .exe = NULL, /* ścieżka z gry */
+        .apt_pkg = NULL,
         .required_bios = NULL,
         .notes = "Native aarch64 ELF executable",
     },
@@ -212,6 +272,64 @@ int gz_core_find(const char *core, char *out, size_t outsz) {
     return 0;
 }
 
+/* ---------------- ścieżki konfiguracji emulatora (UI: Enter → lokalizacja) --- */
+
+int gz_backend_config_dir(const gz_backend *b, char *out, size_t outsz) {
+    if (!b || !out || !outsz) return -1;
+    /* „Lokalizacja emulatora": katalog znalezionej binarki (tam leżą pliki
+     * emulatora do przeglądania); gdy nie znaleziony — nasz katalog
+     * konfiguracji ~/Games/Config/<id> (tworzony, by browser miał gdzie wejść). */
+    if (b->available && b->resolved[0] && strchr(b->resolved, '/')) {
+        snprintf(out, outsz, "%s", b->resolved);
+        char *sl = strrchr(out, '/');
+        if (sl && sl != out) *sl = 0;
+        return 0;
+    }
+    const gz_paths *p = gz_paths_get();
+    if (!p) return -1;
+    char dir[768];
+    snprintf(dir, sizeof dir, "%s/%s", p->config, b->id);
+    gz_mkdirs(dir, 0755);
+    snprintf(out, outsz, "%s", dir);
+    return 0;
+}
+
+int gz_backend_config_file(const gz_backend *b, char *out, size_t outsz) {
+    if (!b || !out || !outsz) return -1;
+    const gz_paths *p = gz_paths_get();
+    if (!p) return -1;
+    /* 1) config generowany przez launcher (RetroArch append.cfg) */
+    if (!strcmp(b->id, "retroarch")) {
+        snprintf(out, outsz, "%s/retroarch/append.cfg", p->config);
+        if (access(out, R_OK) == 0) return 0;
+        char dir[768];
+        snprintf(dir, sizeof dir, "%s/retroarch", p->config);
+        gz_mkdirs(dir, 0755);
+    }
+    /* 2) prawdziwy config emulatora w ~/.config (ScummVM pisze sam) */
+    if (!strcmp(b->id, "scummvm")) {
+        const char *home = getenv("HOME");
+        if (home && *home) {
+            char real[768];
+            snprintf(real, sizeof real, "%s/.config/scummvm/scummvm.ini", home);
+            if (access(real, R_OK) == 0) { snprintf(out, outsz, "%s", real); return 0; }
+        }
+    }
+    /* 3) domyślnie: ~/Games/Config/<id>/<id>.conf — tworzony z nagłówkiem,
+     *    żeby edytor miał co otworzyć (i przeglądarka plików pokazała). */
+    char dir[768];
+    snprintf(dir, sizeof dir, "%s/%s", p->config, b->id);
+    gz_mkdirs(dir, 0755);
+    snprintf(out, outsz, "%s/%s.conf", dir, b->id);
+    if (access(out, R_OK) != 0) {
+        char hdr[256];
+        int n = snprintf(hdr, sizeof hdr, "# GameHub Zero - %s configuration\n"
+                                         "# (per-game files are generated at launch)\n", b->name);
+        if (n > 0) gz_write_file(out, hdr, (size_t)n);
+    }
+    return 0;
+}
+
 size_t gz_backend_count(void) {
     return (size_t)(BUILTINS_LEN + n_customs);
 }
@@ -252,12 +370,27 @@ static int resolve_exe(const char *name, char *out, size_t outsz) {
     }
     /* Debian trzyma część emulatorów w /usr/games (scummvm, retroarch…),
      * a PATH aplikacji GUI zwykle go nie zawiera — stąd „nie wykrywa
-     * ScummVM” mimo zainstalowanego pakietu. */
-    static const char *const extra[] = { "/usr/games", "/usr/local/games", NULL };
+     * ScummVM” mimo zainstalowanego pakietu. Do tego snap, flatpak
+     * i instalacje użytkownika w ~/.local/bin. */
+    static const char *const extra[] = {
+        "/usr/games", "/usr/local/games", "/snap/bin",
+        "/var/lib/flatpak/exports/bin", NULL };
     for (int i = 0; extra[i]; i++) {
         char cand[2048];
         snprintf(cand, sizeof cand, "%s/%s", extra[i], name);
         if (access(cand, X_OK) == 0) { snprintf(out, outsz, "%s", cand); return 0; }
+    }
+    /* GAMEHUB_HOME ma pierwszeństwo (testy/symulator) — spójnie z gz_paths */
+    const char *home = getenv("GAMEHUB_HOME");
+    if (!home || !*home) home = getenv("HOME");
+    if (home && *home) {
+        static const char *const rel[] = {
+            "/.local/bin", "/.local/share/flatpak/exports/bin", NULL };
+        for (int i = 0; rel[i]; i++) {
+            char cand[2048];
+            snprintf(cand, sizeof cand, "%s%s/%s", home, rel[i], name);
+            if (access(cand, X_OK) == 0) { snprintf(out, outsz, "%s", cand); return 0; }
+        }
     }
     return -1;
 }
@@ -321,6 +454,10 @@ done:
 }
 
 int gz_backend_probe_all(void) {
+    return gz_backend_probe_all_cfg(NULL);
+}
+
+int gz_backend_probe_all_cfg(const gz_config *cfg) {
     size_t n = gz_backend_count();
     for (size_t i = 0; i < n; i++) {
         gz_backend *b = gz_backend_at(i);
@@ -329,12 +466,25 @@ int gz_backend_probe_all(void) {
         b->version[0] = 0;
         if (!b->exe) { /* linux: plik gry */
             b->available = 1;
-            snprintf(b->resolved, sizeof b->resolved, "(plik gry)");
+            snprintf(b->resolved, sizeof b->resolved, "-"); /* UI pokazuje T("(binary from game file)") */
             continue;
         }
         int found = 0;
-        if (resolve_exe(b->exe, b->resolved, sizeof b->resolved) == 0) found = 1;
-        for (int a = 0; !found && a < 4 && b->exe_alt[a]; a++)
+        /* 1) ręczne nadpisanie z configu: backends.exe.<id> — użytkownik
+         *    wskazuje własną binarkę (snap/flatpak/kompilacja własna) */
+        if (cfg) {
+            char key[128];
+            snprintf(key, sizeof key, "backends.exe.%s", b->id);
+            const char *ov = gz_config_str(cfg, key, NULL);
+            if (ov && *ov && resolve_exe(ov, b->resolved, sizeof b->resolved) == 0)
+                found = 1;
+            else if (ov && *ov)
+                GZ_WARN("backend %s: backends.exe.%s='%s' nie istnieje — szukam dalej",
+                        b->id, b->id, ov);
+        }
+        /* 2) PATH + znane katalogi (w tym /usr/games, snap, flatpak) */
+        if (!found && resolve_exe(b->exe, b->resolved, sizeof b->resolved) == 0) found = 1;
+        for (int a = 0; !found && a < 8 && b->exe_alt[a]; a++)
             if (resolve_exe(b->exe_alt[a], b->resolved, sizeof b->resolved) == 0) found = 1;
         b->available = found;
         if (found) probe_version(b->resolved, b->version, sizeof b->version);
@@ -357,7 +507,7 @@ const char *gz_backend_pick(const char *platform, const char *backend_override,
 }
 
 const char *gz_core_for_platform(const gz_config *cfg, const char *platform) {
-    if (!platform) return NULL;
+    if (!cfg || !platform) return NULL;   /* wcześniej: cfg=NULL → segfault */
     char key[128];
     snprintf(key, sizeof key, "backends.cores.%s", platform);
     return gz_config_str(cfg, key, NULL);
@@ -446,9 +596,11 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
             { "a", "space" }, { "b", "shift" },
             { "y", "a" }, { "x", "s" }, { "l", "q" }, { "r", "w" },
             { "start", "enter" }, { "select", "rshift" },
-            /* ramiona2/3: brak domyślnego klawisza (NULL) — linia tylko
-             * gdy gra ma nadpisanie w keybinds.json */
+            /* ramiona2/3 i gałki analogowe: brak domyślnego klawisza (NULL) —
+             * linia tylko gdy gra ma nadpisanie w keybinds.json */
             { "l2", NULL }, { "r2", NULL }, { "l3", NULL }, { "r3", NULL },
+            { "l_up", NULL }, { "l_down", NULL }, { "l_left", NULL }, { "l_right", NULL },
+            { "r_up", NULL }, { "r_down", NULL }, { "r_left", NULL }, { "r_right", NULL },
         };
         for (size_t i = 0; i < sizeof kb / sizeof *kb; i++) {
             char ov[32];
@@ -461,55 +613,63 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
         }
     }
     char *text = gz_buf_detach(&b);
+    /* Config PER GRA: <gra>/config/retroarch.cfg — łatwo dostępny i edytowalny
+     * (życzenie: przejrzyste, edytowalne pliki gier). Gdy istnieje (użytkownik
+     * edytował albo zostawił własny) — WYGRYWA i jest użyty jako appendconfig;
+     * w przeciwnym razie zapisujemy tam wygenerowany config i jego używamy. */
+    char gcfg[1024];
+    int use_game_cfg = 0;
+    if (gz_game_config_dir(game_path, gcfg, sizeof gcfg) == 0) {
+        if (gz_mkdirs(gcfg, 0755) == 0) {
+            size_t l = strlen(gcfg);
+            snprintf(gcfg + l, sizeof gcfg - l, "/retroarch.cfg");
+            if (access(gcfg, R_OK) == 0) {
+                use_game_cfg = 1;              /* własny config użytkownika */
+            } else if (gz_write_file(gcfg, text, strlen(text)) == 0) {
+                use_game_cfg = 1;
+            }
+        }
+    }
     int rc = gz_write_file(out, text, strlen(text));
     free(text);
-    if (rc != 0) {
-        /* brak zapisu = dosbox startowałby bez konfigu → cisza/zjazd */
-        GZ_ERROR("dosbox: nie zapisałem cfg %s", out);
+    if (rc != 0 && !use_game_cfg) {
+        /* brak zapisu = RetroArch startowałby bez konfigu → cisza/zjazd */
+        GZ_ERROR("retroarch: nie zapisałem cfg %s", out);
         out[0] = 0;
+    } else if (use_game_cfg) {
+        snprintf(out, outsz, "%s", gcfg);      /* per-gra wygrywa nad globalnym */
     }
 }
 
-/* Cudzysłowy do shella (unzip przez system()) */
-static void shell_q(char *out, size_t osz, const char *s) {
-    size_t o = 0;
-    if (osz < 3) { out[0] = 0; return; }
-    out[o++] = '"';
-    for (; *s && o + 4 < osz; s++) {
-        if (*s == '"' || *s == '\\' || *s == '`' || *s == '$') out[o++] = '\\';
-        out[o++] = *s;
-    }
-    out[o++] = '"';
-    out[o] = 0;
-}
-
-static int have_unzip(void) {
+/* Ścieżka do unzip (bezwzględna, gdy znaleziona; inaczej PATH). */
+static const char *find_unzip(void) {
     static const char *const cands[] = { "/usr/bin/unzip", "/usr/local/bin/unzip",
                                          "/bin/unzip", NULL };
     for (int i = 0; cands[i]; i++)
-        if (access(cands[i], X_OK) == 0) return 1;
+        if (access(cands[i], X_OK) == 0) return cands[i];
     const char *path = getenv("PATH");
-    if (!path) return 0;
+    if (!path) return NULL;
+    static char found[600];
     char buf[1024];
     snprintf(buf, sizeof buf, "%s", path);
-    for (char *tok = strtok(buf, ":"); tok; tok = strtok(NULL, ":")) {
+    char *save = NULL;
+    for (char *tok = strtok_r(buf, ":", &save); tok; tok = strtok_r(NULL, ":", &save)) {
         char p[600];
         snprintf(p, sizeof p, "%s/unzip", tok);
-        if (access(p, X_OK) == 0) return 1;
+        if (access(p, X_OK) == 0) { snprintf(found, sizeof found, "%s", p); return found; }
     }
-    return 0;
+    return NULL;
 }
 
 /* Rozpakuj zip gry do katalogu podrzędnego configa (idempotentnie:
- * gdy launcher już jest — nie rozpakowujemy ponownie). */
+ * gdy launcher już jest — nie rozpakowujemy ponownie). BEZ powłoki —
+ * execvp z listy argv (kontrakt bezpieczeństwa z README). */
 static int dos_extract_zip(const char *zip, const char *dest) {
-    if (!have_unzip()) return 0;
+    const char *unzip = find_unzip();
+    if (!unzip) return 0;
     if (gz_mkdirs(dest, 0755) != 0) return 0;
-    char qzip[2300], qdest[2300], cmd[4800];
-    shell_q(qzip, sizeof qzip, zip);
-    shell_q(qdest, sizeof qdest, dest);
-    snprintf(cmd, sizeof cmd, "unzip -o -q -d %s %s", qdest, qzip);
-    return system(cmd) == 0;
+    char *av[] = { (char *)unzip, "-o", "-q", "-d", (char *)dest, (char *)zip, NULL };
+    return gz_run_argv(av) == 0;
 }
 
 static void dos_unpacked_dir(const char *game_name, char *out, size_t outsz) {
@@ -523,7 +683,36 @@ static void dos_unpacked_dir(const char *game_name, char *out, size_t outsz) {
     snprintf(out, outsz, "%s/dosbox/unpacked/%s", p ? p->config : "/tmp", safe);
 }
 
+/* Launcher DOS w katalogu: najpierw poziom TOP, potem podkatalogi (1 poziom
+ * w dół). Bardzo częsty układ: GRA/GRA.EXE albo zip rozpakowany do
+ * <nazwa>/GRA.EXE — wcześniej szukaliśmy TYLKO na górze i kończyło się
+ * „Game launcher not found in this folder." mimo że skaner rozpoznał grę
+ * (dir_game_kind schodził poziom niżej). Zwraca ścieżkę względną
+ * z '/' (np. "GRA/GRA.EXE"), 0 = znaleziono. */
+static int dos_launcher_rel(const char *dir, char *out, size_t outsz) {
+    if (gz_dos_launcher(dir, out, outsz) == 0) return 0;
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+    struct dirent *e;
+    int found = 0;
+    while (!found && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char sub[2048];
+        snprintf(sub, sizeof sub, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        char rel[512];
+        if (gz_dos_launcher(sub, rel, sizeof rel) == 0) {
+            snprintf(out, outsz, "%s/%s", e->d_name, rel);
+            found = 1;
+        }
+    }
+    closedir(d);
+    return found ? 0 : -1;
+}
+
 static void gen_dosbox_cfg(const char *game_path, const char *game_name,
+                           const char *platform,
                            char *out, size_t outsz) {
     const gz_paths *p = gz_paths_get();
     out[0] = 0;
@@ -547,11 +736,9 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
     cmd[0] = 0;
 
     if (gz_is_dir(game_path)) {
-        /* Katalog gry (GOG itp.): launcher NA GÓRZE katalogu (exe/com/bat),
-         * wcześniej fix: mount rodzica + cmd = nazwa katalogu → DOSBox
-         * kończył z „Illegal command” i gra „wywalała”. */
+        /* Katalog gry (GOG itp.): launcher na górze albo w podkatalogu */
         snprintf(gdir, sizeof gdir, "%s", game_path);
-        if (gz_dos_launcher(gdir, rel, sizeof rel) == 0) {
+        if (dos_launcher_rel(gdir, rel, sizeof rel) == 0) {
             snprintf(cmd, sizeof cmd, "%s", rel);
             have_cmd = 1;
         } else {
@@ -571,10 +758,10 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
             if (zpath[0]) {
                 char dest[2300];
                 dos_unpacked_dir(game_name, dest, sizeof dest);
-                if (gz_dos_launcher(dest, rel, sizeof rel) != 0 &&
+                if (dos_launcher_rel(dest, rel, sizeof rel) != 0 &&
                     !dos_extract_zip(zpath, dest))
                     need_unzip = 1;
-                if (gz_dos_launcher(dest, rel, sizeof rel) == 0) {
+                if (dos_launcher_rel(dest, rel, sizeof rel) == 0) {
                     snprintf(gdir, sizeof gdir, "%s", dest);
                     snprintf(cmd, sizeof cmd, "%s", rel);
                     have_cmd = 1;
@@ -584,13 +771,15 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
             }
         }
     } else if (gz_ends_with_ci(game_path, ".zip")) {
-        /* Plik-zip gry: rozpakuj do configa, uruchom z rozpakowanego */
+        /* Plik-zip gry: rozpakuj do configa, uruchom z rozpakowanego.
+         * Wnętrze zipa często ma własny podkatalog (ARENA/ARENA.EXE) —
+         * dos_launcher_rel schodzi poziom niżej. */
         char dest[2300];
         dos_unpacked_dir(game_name, dest, sizeof dest);
-        if (gz_dos_launcher(dest, rel, sizeof rel) != 0 &&
+        if (dos_launcher_rel(dest, rel, sizeof rel) != 0 &&
             !dos_extract_zip(game_path, dest))
             need_unzip = 1;
-        if (gz_dos_launcher(dest, rel, sizeof rel) == 0) {
+        if (dos_launcher_rel(dest, rel, sizeof rel) == 0) {
             snprintf(gdir, sizeof gdir, "%s", dest);
             snprintf(cmd, sizeof cmd, "%s", rel);
             have_cmd = 1;
@@ -606,6 +795,7 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
         snprintf(gdir, sizeof gdir, "%s", game_path);
         char *sl = strrchr(gdir, '/');
         if (sl) *sl = 0;
+        else snprintf(gdir, sizeof gdir, ".");   /* plik bez katalogu: C: = cwd */
         const char *base = strrchr(game_path, '/');
         base = base ? base + 1 : game_path;
         snprintf(cmd, sizeof cmd, "%s", base);
@@ -616,12 +806,23 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
     for (char *c = cmd; *c; c++)
         if (*c == '/') *c = '\\';
 
+    /* D: = katalog zapisów gry (docs/emulators.md §3: zapisy trafiają do
+     * ~/Games/Saves/dos/<gra>/). Gry zapisujące na D: mają gdzie pisać,
+     * nawet gdy C: jest tylko do odczytu (mount readonly w configu). */
+    char saves[1024];
+    int have_d = 0;
+    saves[0] = 0;
+    if (gz_game_data_dir(0, game_path, platform, game_name, saves, sizeof saves) == 0 &&
+        gz_mkdirs(saves, 0755) == 0)
+        have_d = 1;
+
     gz_buf b;
     gz_buf_init(&b);
     gz_buf_puts(&b, "[sdl]\nfullresolution = original\nwindowresolution = original\n"
                     "output = surface\nautolock = true\n\n[cpu]\ncore = auto\ncycles = auto\n\n"
                     "[autoexec]\n");
     gz_buf_printf(&b, "mount c \"%s\"\n", gdir);
+    if (have_d) gz_buf_printf(&b, "mount d \"%s\"\n", saves);
     gz_buf_puts(&b, "c:\n");
     if (have_cmd) {
         if (strchr(cmd, ' ')) gz_buf_printf(&b, "\"%s\"\n", cmd);
@@ -636,8 +837,13 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
         gz_buf_puts(&b, "pause\n");
     }
     char *text = gz_buf_detach(&b);
-    gz_write_file(out, text, strlen(text));
+    int rc = gz_write_file(out, text, strlen(text));
     free(text);
+    if (rc != 0) {
+        /* brak zapisu = DOSBox ze złym/brakiem konfigu → cisza/zjazd */
+        GZ_ERROR("dosbox: nie zapisałem cfg %s", out);
+        out[0] = 0;
+    }
 }
 
 /* cel ScummVM: zawartość pliku *.scummvm (pierwsza linia) lub plik w katalogu */
@@ -666,6 +872,9 @@ static int scummvm_target(const char *game_path, char *out, size_t outsz) {
     char *text = NULL;
     if (gz_read_file(probe, &text, NULL) != 0) return -1;
     char *line = text;
+    if ((unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB &&
+        (unsigned char)line[2] == 0xBF)
+        line += 3;                       /* pomiń BOM UTF-8 (notatniki Windows) */
     char *nl = strchr(line, '\n');
     if (nl) *nl = 0;
     gz_trim(line);
@@ -744,9 +953,10 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
         gz_strlist_push(argv, game_path);
         return 0;
     }
-    if (!strcmp(b->id, "dosbox")) {
+    if (!strcmp(b->id, "dosbox") || !strcmp(b->id, "dosbox-x")) {
+        /* DOSBox-X czyta ten sam plik conf ([sdl]/[cpu]/[autoexec]) */
         char cfgfile[768];
-        gen_dosbox_cfg(game_path, game_name, cfgfile, sizeof cfgfile);
+        gen_dosbox_cfg(game_path, game_name, platform, cfgfile, sizeof cfgfile);
         if (!cfgfile[0]) return -1;   /* cfg nie powstało — pokaż błąd zamiast ciszy */
         gz_strlist_push(argv, b->resolved);
         gz_strlist_push(argv, "-conf");
@@ -757,8 +967,33 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
         char target[512];
         gz_strlist_push(argv, b->resolved);
         gz_strlist_push(argv, "-f");
+        /* Ścieżka danych gry: scummvm -p <katalog> <id> działa także dla
+         * gier NIEzarejestrowanych w scummvm.ini (wcześniej: „unknown
+         * gameid", gdy użytkownik nie dodał gry ręcznie w UI ScummVM). */
+        char sdir[2048];
+        snprintf(sdir, sizeof sdir, "%s", gz_is_dir(game_path) ? game_path : rom_dir);
+        if (sdir[0]) {
+            gz_strlist_push(argv, "-p");
+            gz_strlist_push(argv, sdir);
+        }
         if (scummvm_target(game_path, target, sizeof target) == 0)
             gz_strlist_push(argv, target);
+        return 0;
+    }
+    if (!strcmp(b->id, "mupen64plus")) {
+        /* Mupen64Plus (frontend konsolowy): --fullscreen, --datadir systemowe */
+        gz_strlist_push(argv, b->resolved);
+        gz_strlist_push(argv, "--fullscreen");
+        gz_strlist_push(argv, "--nosaveoptions");
+        gz_strlist_push(argv, game_path);
+        return 0;
+    }
+    if (!strcmp(b->id, "fs-uae")) {
+        /* FS-UAE: stacja dyskietek 0 = obraz ADF/ADZ/DMS, pełny ekran */
+        gz_strlist_push(argv, b->resolved);
+        gz_strlist_push(argv, "--fullscreen");
+        gz_strlist_push(argv, "--floppy-drive-0");
+        gz_strlist_push(argv, game_path);
         return 0;
     }
     if (!strcmp(b->id, "linux")) {
@@ -872,7 +1107,7 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
     size_t used = 0;
     int total = 0, ready = 0;
 
-    gz_backend_probe_all();
+    gz_backend_probe_all_cfg(cfg);
     chk_append(out, outsz, &used,
                T("=== GameHub Zero — emulator diagnostics ===\n", "=== GameHub Zero — diagnostyka emulatorów ===\n"));
 
@@ -890,9 +1125,22 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
             chk_append(out, outsz, &used, T("[%-8s] MISSING %s (not found: %s)\n", "[%-8s] BRAK  %s (nie znaleziono: %s)\n"),
                        b->id, b->name, b->exe);
         } else {
+            /* poprawna nazwa PAKIETU (fuse→fuse-emulator, x64sc→vice) —
+             * wcześniej „apt install fuse" instalował system plików fuse! */
             chk_append(out, outsz, &used,
                        T("[%-8s] MISSING → run: apt install %s\n", "[%-8s] BRAK  → uruchom: apt install %s\n"),
-                       b->id, b->id);
+                       b->id, b->apt_pkg ? b->apt_pkg : (b->exe ? b->exe : b->id));
+        }
+        /* przy brakującym: POKAŻ, gdzie szukaliśmy (skarga „nie wykrywa
+         * ScummVM" — użytkownik widzi, że sprawdzono też /usr/games, snap
+         * i flatpak, oraz że może wskazać własną ścieżkę w configu). */
+        if (b->exe && !b->available) {
+            chk_append(out, outsz, &used,
+                       T("          searched: PATH, /usr/games, /snap/bin, flatpak, ~/.local/bin\n"
+                         "          custom path: set backends.exe.%s in config\n",
+                         "          szukano: PATH, /usr/games, /snap/bin, flatpak, ~/.local/bin\n"
+                         "          własna ścieżka: ustaw backends.exe.%s w configu\n"),
+                       b->id);
         }
 
         /* pokrywane platformy */

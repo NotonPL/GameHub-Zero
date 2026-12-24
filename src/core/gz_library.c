@@ -93,53 +93,56 @@ static char *get_meta(sqlite3 *db, const char *key) {
 int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
     if (!lib || !scan) return -1;
     exec_sql(lib->db, "BEGIN");
-    sqlite3_stmt *up = NULL, *miss = NULL, *mv = NULL, *dup = NULL;
+    sqlite3_stmt *up = NULL, *miss = NULL, *mv = NULL, *dup = NULL, *ex = NULL;
     sqlite3_prepare_v2(lib->db,
         "INSERT INTO games(path,name,platform,missing) VALUES(?,?,?,0) "
         "ON CONFLICT(path) DO UPDATE SET name=excluded.name, platform=excluded.platform, missing=0",
         -1, &up, NULL);
     sqlite3_prepare_v2(lib->db, "UPDATE games SET missing=1", -1, &miss, NULL);
-    /* Przeniesienie gry (ta sama nazwa+platforma, inna ścieżka): stary
-     * wpis [missing] PODĄŻA za plikiem (z ulubionymi/notatkami) zamiast
-     * zostawać duplikatem; pozostałe niepasujące brakujące = usuwanie. */
-    /* Adopcja: najpierw wiersz o tej samej platformie, potem ANY o tej
-     * samej nazwie — przy zmianie detekcji (dos↔win itd.) przy PRZENIESIENIU
-     * pliku stary wiersz nie był adoptowany → zostawał [missing] OBOK nowego
-     * = podwójny wpis ze znaczkiem missing (skarga użytkownika). */
+    sqlite3_prepare_v2(lib->db, "SELECT 1 FROM games WHERE path=?", -1, &ex, NULL);
+    /* FAZA 2 — adopcja: przeniesienie gry (ta sama nazwa, inna ścieżka):
+     * stary wpis [missing] PODĄŻA za plikiem (z ulubionymi/notatkami).
+     * Najpierw wiersz o tej samej platformie, potem ANY o tej samej
+     * nazwie — przy zmianie detekcji (dos↔win) przeniesiony plik nie
+     * zostaje duplikatem [missing] obok nowego wpisu. */
     sqlite3_prepare_v2(lib->db,
         "UPDATE games SET path=?1, platform=?3, missing=0 "
         "WHERE rowid=(SELECT rowid FROM games WHERE missing=1 AND name=?2 "
         "  AND path<>?1 ORDER BY (platform=?3) DESC LIMIT 1) "
         "  AND NOT EXISTS(SELECT 1 FROM games WHERE path=?1)",
         -1, &mv, NULL);
-    /* Duplikat: ta sama nazwa, inna ścieżka — BEZ warunku platformy
-     * (zmiana platformy przy przenoszeniu sama w sobie nie czyni z gry
-     * innej gry; bez tego skan zostawiał stare braki jako duplikaty). */
+    /* FAZA 3 — duplikaty: ta sama nazwa, inna ścieżka — BEZ warunku
+     * platformy; uruchamiana PO adopcji wszystkich pozycji skanu
+     * (wcześniej leciała w pętli PRZED adopcją innego pliku o tej samej
+     * nazwie → przeniesiona gra traciła ulubione/postępy, a przy dwóch
+     * różnych grach o identycznej nazwie kasowała wiersz niewłaściwej). */
     sqlite3_prepare_v2(lib->db,
         "DELETE FROM games WHERE missing=1 AND name=?2 AND path<>?1",
         -1, &dup, NULL);
 
+    /* FAZA 1: wszystko, czego nie ma w skanie, staje się [missing] */
     if (miss) { sqlite3_step(miss); sqlite3_finalize(miss); }
 
     int n = 0;
+    /* FAZA 2: upsert po ścieżce; nowa ścieżka → najpierw adopcja [missing]
+     * wiersza o tej samej nazwie (zachowuje ulubione/play_count/notatki) */
     for (size_t i = 0; i < scan->len; i++) {
         const gz_scan_item *it = &scan->items[i];
         if (!up) break;
-        if (mv) {
+        int exists = 0;
+        if (ex) {
+            sqlite3_bind_text(ex, 1, it->path, -1, SQLITE_TRANSIENT);
+            exists = (sqlite3_step(ex) == SQLITE_ROW);
+            sqlite3_reset(ex);
+            sqlite3_clear_bindings(ex);
+        }
+        if (!exists && mv) {
             sqlite3_bind_text(mv, 1, it->path, -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(mv, 2, it->name, -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(mv, 3, it->platform, -1, SQLITE_TRANSIENT);
             sqlite3_step(mv);
             sqlite3_reset(mv);
             sqlite3_clear_bindings(mv);
-        }
-        if (dup) {
-            sqlite3_bind_text(dup, 1, it->path, -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(dup, 2, it->name, -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(dup, 3, it->platform, -1, SQLITE_TRANSIENT);
-            sqlite3_step(dup);
-            sqlite3_reset(dup);
-            sqlite3_clear_bindings(dup);
         }
         sqlite3_bind_text(up, 1, it->path, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(up, 2, it->name, -1, SQLITE_TRANSIENT);
@@ -148,9 +151,22 @@ int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
         sqlite3_reset(up);
         sqlite3_clear_bindings(up);
     }
+    /* FAZA 3: usuń POZOSTAŁE [missing] wiersze o nazwach obecnych w skanie
+     * (duplikaty po przeniesieniu/zmianie nazwy). Brakujące gry o nazwach,
+     * których w skanie NIE ma, zostają jako [missing] — to ich „grób". */
+    for (size_t i = 0; i < scan->len; i++) {
+        const gz_scan_item *it = &scan->items[i];
+        if (!dup) break;
+        sqlite3_bind_text(dup, 1, it->path, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(dup, 2, it->name, -1, SQLITE_TRANSIENT);
+        sqlite3_step(dup);
+        sqlite3_reset(dup);
+        sqlite3_clear_bindings(dup);
+    }
     sqlite3_finalize(up);
     if (mv) sqlite3_finalize(mv);
     if (dup) sqlite3_finalize(dup);
+    if (ex) sqlite3_finalize(ex);
     char ts[32];
     snprintf(ts, sizeof ts, "%lld", (long long)time(NULL));
     set_meta(lib->db, "last_scan", ts);
