@@ -80,7 +80,7 @@ static int run_sim(gz_app *a) {
                 gz_scan_list_free(&sl);
                 gz_app_load_list(a);
             }
-            gz_app_set_status(a, "Skan zakończony: %zu gier", a->list.len);
+            gz_app_set_status(a, T("Scan finished: %zu games", "Skan zakończony: %zu gier"), a->list.len);
             gz_app_draw(a);
             save_frame(a);
             continue;

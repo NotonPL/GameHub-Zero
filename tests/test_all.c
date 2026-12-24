@@ -15,6 +15,7 @@
 #include "../src/core/gz_watch.h"
 #include "../src/core/gz_i18n.h"
 #include "../src/ui/gz_render.h"
+#include "../src/ui/gz_font.h"
 #include "../src/ui/gz_ui.h"
 
 #include <stdio.h>
@@ -1194,6 +1195,27 @@ static void test_input_fn_arrows(void) {
     gz_input_close(&in);
 }
 
+/* ---------- font: PL (Latin Extended-A) + Latin-1 glify ---------- */
+static void test_font(void) {
+    const uint8_t *g;
+    g = gz_font_glyph('A');
+    CHECK(g != NULL && (g[0] | g[1] | g[2]) != 0, "font: 'A' ma pixele");
+    /* ą (U+0105) — FONT_PL (ręcznie rysowany ogonek) */
+    static const uint8_t a_og[8] = {0x00, 0x00, 0x3C, 0x06, 0x3E, 0x66, 0x3E, 0x18};
+    g = gz_font_glyph(0x105);
+    CHECK(g != NULL && memcmp(g, a_og, 8) == 0, "font: ą (U+0105) z FONT_PL");
+    /* Ł (U+0141) — FONT_PL: kreska + L z przekreśleniem */
+    g = gz_font_glyph(0x141);
+    CHECK(g != NULL && g[0] == 0x40 && g[6] == 0x7E, "font: Ł (U+0141) z FONT_PL");
+    /* é (U+00E9) — font8x8_ext_latin (wiersz U+00E9 z vendor) */
+    static const uint8_t e_ac[8] = {0x38, 0x00, 0x1E, 0x33, 0x3F, 0x03, 0x1E, 0x00};
+    g = gz_font_glyph(0xE9);
+    CHECK(g != NULL && memcmp(g, e_ac, 8) == 0, "font: é (U+00E9) z ext_latin");
+    /* poza Latin-1/PL: CJK → fallback '?' (bez pustego glifu) */
+    g = gz_font_glyph(0x4E2D);
+    CHECK(g != NULL && memcmp(g, gz_font_glyph('?'), 8) == 0, "font: CJK znak poza zakresem → '?'");
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -1208,6 +1230,7 @@ int main(void) {
     test_display();
     test_input();
     test_render();
+    test_font();
     test_backend();
     test_i18n();
     test_reprobe();

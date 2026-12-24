@@ -42,7 +42,7 @@ void gz_app_set_status(gz_app *a, const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(a->status, sizeof a->status, fmt, ap);
     va_end(ap);
-    a->status_ttl_s = 4;
+    a->status_ttl_s = 3;              /* krótkie powiadomienia (żądanie) */
     a->need_redraw = 1;
 }
 
@@ -1064,7 +1064,14 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
             } else if (act >= GZ_ACT_F1 && act <= GZ_ACT_F12) {
                 /* skróty: F1=wszystkie, F2=ulubione, F3=emulatory */
                 if (act == GZ_ACT_F1) { home_item h = HOME_ITEMS[0]; open_library(a, &h); }
-                if (act == GZ_ACT_F2) { home_item h = HOME_ITEMS[6]; open_library(a, &h); }
+                if (act == GZ_ACT_F2) {
+                    for (int hi = 0; hi < HOME_COUNT; hi++)
+                        if (HOME_ITEMS[hi].arg && !strcmp(HOME_ITEMS[hi].arg, "fav")) {
+                            home_item h = HOME_ITEMS[hi];
+                            open_library(a, &h);
+                            break;
+                        }
+                }
                 if (act == GZ_ACT_F3) { a->screen = SCR_EMULATORS; a->need_redraw = 1; }
             }
             break;
@@ -1325,21 +1332,25 @@ void gz_app_tick(gz_app *a) {
         }
     }
 
-    /* Podczas aktywnej gry NIE odświeżamy UI co1 s (perf/status):
-     * co-sekundowy render+flip to skok CPU, który dokłada się do
-     * zacinania dźwięku. Ekran sesji odświeża się na klawiszach. */
-    if (a->session.active) return;
-
-    /* status TTL */
+    /* Status TTL liczony TEŻ w sesji gry: powiadomienie „Esc again”
+     * (i samo potwierdzenie) wygasa po ~3 s — krótkie okno na
+     * podwójne Esc. W sesji bez co-sekundowego redraw (audio):
+     * odświeżenie tylko w chwili wygaśnięcia. */
     if (a->status_ttl_s > 0) {
         a->status_ttl_s--;
         if (a->status_ttl_s == 0) {
             a->status[0] = 0;
+            a->confirm_stop = 0;        /* okno2-Esc zamknięte */
             a->need_redraw = 1;
-        } else {
+        } else if (!a->session.active) {
             a->need_redraw = 1;
         }
     }
+
+    /* Podczas aktywnej gry NIE odświeżamy UI co1 s (perf/status):
+     * co-sekundowy render+flip to skok CPU, który dokłada się do
+     * zacinania dźwięku. Ekran sesji odświeża się na klawiszach. */
+    if (a->session.active) return;
 
     /* perf co 1 s */
     if (now - a->last_perf_s >= 1) {

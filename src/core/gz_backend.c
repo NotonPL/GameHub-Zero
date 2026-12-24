@@ -212,6 +212,15 @@ static int resolve_exe(const char *name, char *out, size_t outsz) {
         snprintf(cand, sizeof cand, "%s/%s", dir, name);
         if (access(cand, X_OK) == 0) { snprintf(out, outsz, "%s", cand); return 0; }
     }
+    /* Debian trzyma część emulatorów w /usr/games (scummvm, retroarch…),
+     * a PATH aplikacji GUI zwykle go nie zawiera — stąd „nie wykrywa
+     * ScummVM” mimo zainstalowanego pakietu. */
+    static const char *const extra[] = { "/usr/games", "/usr/local/games", NULL };
+    for (int i = 0; extra[i]; i++) {
+        char cand[2048];
+        snprintf(cand, sizeof cand, "%s/%s", extra[i], name);
+        if (access(cand, X_OK) == 0) { snprintf(out, outsz, "%s", cand); return 0; }
+    }
     return -1;
 }
 
@@ -378,6 +387,11 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     gz_buf_puts(&b, "input_autodetect_enable = \"false\"\n");
     gz_buf_puts(&b, "config_save_on_exit = \"false\"\n");
     gz_buf_puts(&b, "history_list_enable = \"false\"\n");
+    /* Klawisze systemowe RA przejmowane przez launcher: H (domyślny
+     * reset RA) NIE restartuje gry, Esc NIE zamyka gry w RA —
+     * wyjście = podwójne Esc w launcherze (potwierdzenie). */
+    gz_buf_puts(&b, "input_reset = \"\"\n");
+    gz_buf_puts(&b, "input_exit_emulator = \"\"\n");
     /* Klawiatura BEZ Fn (żądanie: w grach nic nie wymaga Fn — trzymanie
      * Fn psuje pozostałe klawisze). Kierunki na legendach F/X/Z/C,
      * A=Space, B=Shift (X/Z zajęte przez kierunki); reszta jak RetroArch.
