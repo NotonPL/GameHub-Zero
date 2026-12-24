@@ -910,7 +910,8 @@ static void test_backend(void) {
           "ra: left");
     CHECK(gz_ra_key_name(KEY_SPACE) && !strcmp(gz_ra_key_name(KEY_SPACE), "space"),
           "ra: space");
-    CHECK(gz_ra_key_name(KEY_1) == NULL, "ra: cyfra poza listą nazw");
+    CHECK(gz_ra_key_name(KEY_1) && !strcmp(gz_ra_key_name(KEY_1), "1"),
+          "ra: cyfra 1 w nazwie");
     CHECK(gz_keybinds_default("up") && !strcmp(gz_keybinds_default("up"), "f"),
           "domyślne: up=f (bez Fn)");
     CHECK(gz_keybinds_default("a") && !strcmp(gz_keybinds_default("a"), "space"),
@@ -1208,12 +1209,17 @@ static void test_ui_nav(void) {
         unsetenv("GAMEHUB_HOME");
         return;
     }
-    CHECK(a.screen == SCR_HOME, "start = home");
+    CHECK(a.screen == SCR_SPLASH, "start = splash (Fala 4)");
     CHECK(a.input.map[KEY_Q] != GZ_ACT_QUIT, "Q = wycofane (brak bindu)");
 
     gz_input_event ev;
     memset(&ev, 0, sizeof ev);
     ev.pressed = 1;
+
+    /* dowolny klawisz pomija splash → home */
+    ev.act = GZ_ACT_NONE;
+    gz_app_key(&a, &ev);
+    CHECK(a.screen == SCR_HOME, "splash pominięty -> home");
 
     /* menu:11 pozycji (0..10; + Windows Games po Linux) —
      * dziesięć dół = Settings */
@@ -1222,9 +1228,10 @@ static void test_ui_nav(void) {
     ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
     CHECK(a.screen == SCR_SETTINGS, "enter -> Settings");
 
-    /* Settings:9 wierszy (0..8) — osiem dół = System Info */
-    for (int i = 0; i < 8; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
-    CHECK(a.set_sel == 8, "set_sel = System Info");
+    /* Settings grouped (Fala 4): 15 wierszy, nagłówki 0/5/11 pomijane —
+     * dziesięć dół = System Info (wiersz12) */
+    for (int i = 0; i < 10; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
+    CHECK(a.set_sel == 12, "set_sel = System Info (za nagłówkami)");
     ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
     CHECK(a.screen == SCR_SYSTEM, "System Info otwarty");
 

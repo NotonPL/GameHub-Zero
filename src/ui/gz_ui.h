@@ -23,7 +23,10 @@ typedef enum {
     SCR_SYSTEM,
     SCR_SESSION,
     SCR_KEYBINDS,
-    SCR_PATHS
+    SCR_PATHS,
+    SCR_SPLASH,
+    SCR_FOLDERS,
+    SCR_EMU_INFO
 } gz_screen;
 
 typedef struct gz_app {
@@ -74,6 +77,8 @@ typedef struct gz_app {
     char  status[160];
     int   status_ttl_s;
     int   confirm_migrate;      /* 1 = pierwszy Enter „Uporządkuj” za nami */
+    int   splash_ttl_s;         /* splash: sekundy do auto-startu */
+    int   folder_sel, folder_count; /* przeglądarka folderów */
     char  dialog_title[64];
     char  dialog_text[256];
 

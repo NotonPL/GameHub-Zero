@@ -64,9 +64,12 @@ static int run_sim(gz_app *a) {
             long until = now_ms() + (ms > 0 ? ms : 0);
             while (now_ms() < until) {
                 gz_app_tick(a);
+                /* tik co ≤100 ms — inaczej jeden sleep na cały okres
+                 * dawał tylko1 tick na wait (splash/TTL nie odliczały) */
                 long left = until - now_ms();
-                struct timespec ts = { left / 1000, (left % 1000) * 1000000L };
-                if (left > 0) nanosleep(&ts, NULL);
+                long slice = left < 100 ? left : 100;
+                struct timespec ts = { slice / 1000, (slice % 1000) * 1000000L };
+                if (slice > 0) nanosleep(&ts, NULL);
             }
             gz_app_draw(a);
             save_frame(a);

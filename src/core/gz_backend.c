@@ -443,6 +443,9 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
             { "a", "space" }, { "b", "shift" },
             { "y", "a" }, { "x", "s" }, { "l", "q" }, { "r", "w" },
             { "start", "enter" }, { "select", "rshift" },
+            /* ramiona2/3: brak domyślnego klawisza (NULL) — linia tylko
+             * gdy gra ma nadpisanie w keybinds.json */
+            { "l2", NULL }, { "r2", NULL }, { "l3", NULL }, { "r3", NULL },
         };
         for (size_t i = 0; i < sizeof kb / sizeof *kb; i++) {
             char ov[32];
@@ -450,6 +453,7 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
             if (game_path && game_path[0] &&
                 gz_keybinds_get(game_path, kb[i].btn, ov, sizeof ov) == 0)
                 use = ov;
+            if (!use || !use[0]) continue;
             gz_buf_printf(&b, "input_player1_%s = \"%s\"\n", kb[i].btn, use);
         }
     }

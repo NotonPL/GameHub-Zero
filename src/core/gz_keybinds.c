@@ -12,7 +12,8 @@
 
 const char *const GZ_KB_BUTTONS[] = {
     "a", "b", "y", "x", "l", "r", "start", "select",
-    "up", "down", "left", "right", NULL
+    "up", "down", "left", "right",
+    "l2", "r2", "l3", "r3", NULL   /* Fala 4: ramiona2/3 — bez domyślnych */
 };
 
 /* Domyślne klawiatury GameHub (BEZ Fn — żądanie: w grach nic nie wymaga
@@ -198,6 +199,10 @@ static const struct { int code; const char *name; } RA_KEYS[] = {
     { KEY_COMMA, "comma" }, { KEY_DOT, "period" }, { KEY_SLASH, "slash" },
     { KEY_KPPLUS, "kp_plus" }, { KEY_KPMINUS, "kp_minus" },
     { KEY_KPDOT, "kp_period" },
+    /* cyfry (główny rząd) — RetroArch zna je po nazwie cyfry */
+    { KEY_1, "1" }, { KEY_2, "2" }, { KEY_3, "3" }, { KEY_4, "4" },
+    { KEY_5, "5" }, { KEY_6, "6" }, { KEY_7, "7" }, { KEY_8, "8" },
+    { KEY_9, "9" }, { KEY_0, "0" },
     { 0, NULL }
 };
 
@@ -224,5 +229,5 @@ const char *gz_ra_key_name(int keycode) {
     }
     for (int i = 0; RA_KEYS[i].name; i++)
         if (RA_KEYS[i].code == keycode) return RA_KEYS[i].name;
-    return NULL;   /* cyfry i egzotyka: RetroArch nie zna nazw — pomijamy */
+    return NULL;   /* egzotyka bez nazwy w RA — pomijamy */
 }
