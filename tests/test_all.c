@@ -112,35 +112,45 @@ static void put32(unsigned char *p, unsigned long v) {
     p[2] = (v >> 16) & 0xFF; p[3] = (v >> 24) & 0xFF;
 }
 
-static void write_min_zip(const char *path, const char *entry_name) {
+/* CRC-32 (zip) — prawdziwy, żeby unzip w testach akceptował paczkę */
+static unsigned crc32_buf(const unsigned char *p, size_t n) {
+    unsigned crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) {
+        crc ^= p[i];
+        for (int k = 0; k < 8; k++)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+static void write_min_zip_mem(const char *path, const char *entry_name,
+                              const void *data, unsigned dlen) {
     unsigned nlen = (unsigned)strlen(entry_name);
+    unsigned crc = crc32_buf((const unsigned char *)data, dlen);
     unsigned char lh[30], cde[46], eocd[22];
     memset(lh, 0, sizeof lh);
     put32(lh + 0, 0x04034b50);          /* local file header */
     put16(lh + 4, 20);
-    put32(lh + 18, 1);                  /* crc (puste) */
-    put32(lh + 22, 1);                  /* compressed size */
-    put32(lh + 26, 1);                  /* uncompressed size */
-    put16(lh + 26 - 0, 0);              /* (nlen niżej) */
-    put16(lh + 26, nlen);               /* nlen — nadpisuje? nie: patrz niżej */
-    /* poprawne offsety lokalnego nagłówka: nlen@26, elen@28 */
-    put16(lh + 26, nlen);
+    put32(lh + 18, crc);
+    put32(lh + 22, dlen);               /* compressed size (stored) */
+    put32(lh + 26, dlen);               /* uncompressed size */
+    put16(lh + 26, nlen);               /* nlen@26, elen@28 */
     put16(lh + 28, 0);
 
     memset(cde, 0, sizeof cde);
     put32(cde + 0, 0x02014b50);         /* central directory entry */
     put16(cde + 4, 20);
     put16(cde + 6, 20);
-    put32(cde + 16, 1);                 /* crc */
-    put32(cde + 20, 1);                 /* csize */
-    put32(cde + 24, 1);                 /* usize */
+    put32(cde + 16, crc);
+    put32(cde + 20, dlen);
+    put32(cde + 24, dlen);
     put16(cde + 28, nlen);
     put16(cde + 30, 0);
     put16(cde + 32, 0);
     put32(cde + 42, 0);                 /* local header offset */
 
     unsigned long data_off = 30 + nlen;         /* po local+name */
-    unsigned long cd_off = data_off + 1;        /* 1 bajt danych */
+    unsigned long cd_off = data_off + dlen;
     unsigned cd_size = 46 + nlen;
 
     memset(eocd, 0, sizeof eocd);
@@ -157,11 +167,15 @@ static void write_min_zip(const char *path, const char *entry_name) {
     if (!f) return;
     fwrite(lh, 1, 30, f);
     fwrite(entry_name, 1, nlen, f);
-    fputc('X', f);                      /* dane */
+    fwrite(data, 1, dlen, f);
     fwrite(cde, 1, 46, f);
     fwrite(entry_name, 1, nlen, f);
     fwrite(eocd, 1, 22, f);
     fclose(f);
+}
+
+static void write_min_zip(const char *path, const char *entry_name) {
+    write_min_zip_mem(path, entry_name, "X", 1);
 }
 
 static void make_fixture(const char *home) {
@@ -236,6 +250,19 @@ static void write_fake_elf(const char *path, unsigned machine_lo) {
     fclose(f);
 }
 
+/* Windows PE: MZ + e_lfanew (0x3C) → nagłówek "PE\0\0" */
+static void write_fake_pe(const char *path) {
+    unsigned char b[0x80];
+    memset(b, 0, sizeof b);
+    b[0] = 'M'; b[1] = 'Z';
+    b[0x3C] = 0x40;                     /* e_lfanew = 64 */
+    b[0x40] = 'P'; b[0x41] = 'E'; b[0x42] = 0; b[0x43] = 0;
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(b, 1, sizeof b, f);
+    fclose(f);
+}
+
 static void test_scanner_linux(void) {
     char home[] = "/tmp/gz-lnx-XXXXXX";
     CHECK(mkdtemp(home) != NULL, "lnx mkdtemp");
@@ -268,6 +295,102 @@ static void test_scanner_linux(void) {
     CHECK(!wrong, "x86-64 ELF odrzucony");
     CHECK(!data, "pliki danych (bmp/wav) odrzucone");
     gz_scan_list_free(&sl);
+}
+
+/* ---------- skaner GOG/Windows + odrzucanie śmieci ---------- */
+static void test_scanner_gog(void) {
+    char home[] = "/tmp/gz-gog-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "gog mkdtemp");
+    char cmd[1400];
+    snprintf(cmd, sizeof cmd,
+             "mkdir -p '%s/Games/Other/Keen' '%s/Games/Other/WinGame' "
+             "'%s/Games/Other/Janosik' '%s/Games/Nintendo/NES'",
+             home, home, home, home);
+    CHECK(system(cmd) == 0, "gog dirs");
+
+    char p[400];
+    /* instalator GOG na top level → plik Windows */
+    snprintf(p, sizeof p, "%s/Games/setup_janosik_1.8.06a.exe", home);
+    write_fake_pe(p);
+    /* katalog DOS (MZ bez PE) — launcher na górze */
+    snprintf(p, sizeof p, "%s/Games/Other/Keen/KEEN.EXE", home);
+    { FILE *f = fopen(p, "wb"); if (f) { fputs("MZ\x90", f); fclose(f); } }
+    snprintf(p, sizeof p, "%s/Games/Other/Keen/readme.txt", home);
+    { FILE *f = fopen(p, "wb"); if (f) { fputs("hi", f); fclose(f); } }
+    /* katalog Windows: gra PE + unins (niefiltrowany na poziomie pliku) */
+    snprintf(p, sizeof p, "%s/Games/Other/WinGame/game.exe", home);
+    write_fake_pe(p);
+    snprintf(p, sizeof p, "%s/Games/Other/WinGame/unins000.exe", home);
+    write_fake_pe(p);
+    /* katalog Linux: ELF o nazwie katalogu */
+    snprintf(p, sizeof p, "%s/Games/Other/Janosik/janosik", home);
+    write_fake_elf(p, 0xB7);
+    /* śmieć w katalogu retro: cover.png NIE jest grą */
+    snprintf(p, sizeof p, "%s/Games/Nintendo/NES/cover.png", home);
+    { FILE *f = fopen(p, "wb"); if (f) { fputs("PNG", f); fclose(f); } }
+
+    char games[300];
+    snprintf(games, sizeof games, "%s/Games", home);
+    gz_scan_list sl;
+    CHECK(gz_scan(games, &sl) == 0, "gog scan");
+    int win_file = 0, dos_dir = 0, win_dir = 0, unins = 0,
+        lnx_dir = 0, cover = 0;
+    for (size_t i = 0; i < sl.len; i++) {
+        const gz_scan_item *it = &sl.items[i];
+        if (!strcmp(it->platform, "win") && !it->is_dir &&
+            strstr(it->name, "setup_janosik")) win_file++;
+        if (!strcmp(it->platform, "dos") && it->is_dir &&
+            !strcmp(it->name, "Keen")) dos_dir++;
+        if (!strcmp(it->platform, "win") && it->is_dir &&
+            !strcmp(it->name, "WinGame")) win_dir++;
+        if (strstr(it->name, "unins")) unins++;
+        if (!strcmp(it->platform, "linux") && it->is_dir &&
+            !strcmp(it->name, "Janosik")) lnx_dir++;
+        if (strstr(it->name, "cover")) cover++;
+    }
+    CHECK(win_file == 1, "setup_*.exe wykryty jako Windows");
+    CHECK(dos_dir == 1, "katalog DOS poza /DOS/ wykryty");
+    CHECK(win_dir == 1, "katalog Windows (PE) wykryty");
+    CHECK(!unins, "unins000.exe nie jest osobną grą");
+    CHECK(lnx_dir == 1, "katalog Linux (ELF = nazwa katalogu) wykryty");
+    CHECK(!cover, "cover.png w NES/ odrzucony");
+    gz_scan_list_free(&sl);
+
+    CHECK(!strcmp(gz_platform_group("win"), "Windows"), "group win");
+    CHECK(!strcmp(gz_platform_display_name("win"), "Windows"), "display win");
+}
+
+/* ---------- formaty plików (PE/MZ/ELF) + launchery ---------- */
+static void test_util_formats(void) {
+    char dir[] = "/tmp/gz-fmt-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "fmt mkdtemp");
+    char pe[320], mz[320], elf[320];
+    snprintf(pe, sizeof pe, "%s/g.exe", dir);
+    snprintf(mz, sizeof mz, "%s/d.com", dir);
+    snprintf(elf, sizeof elf, "%s/g", dir);
+    write_fake_pe(pe);
+    { FILE *f = fopen(mz, "wb"); if (f) { fputs("MZ\x90", f); fclose(f); } }
+    write_fake_elf(elf, 0xB7);
+
+    CHECK(gz_is_pe(pe), "PE rozpoznane");
+    CHECK(!gz_is_dos_mz(pe), "PE to nie DOS MZ");
+    CHECK(gz_is_dos_mz(mz), "MZ bez PE = DOS");
+    CHECK(!gz_is_pe(mz), "MZ bez PE to nie PE");
+    unsigned short mach = 0;
+    CHECK(gz_is_elf(elf, &mach) && mach == 0xB7, "ELF aarch64");
+
+    char sub[320], rel[1024];
+    snprintf(sub, sizeof sub, "%s/MyGame", dir);
+    CHECK(gz_mkdirs(sub, 0755) == 0, "launcher dir");
+    char lg[400];
+    snprintf(lg, sizeof lg, "%s/MYGAME.EXE", sub);
+    { FILE *f = fopen(lg, "wb"); if (f) { fputs("MZ", f); fclose(f); } }
+    snprintf(lg, sizeof lg, "%s/unins000.exe", sub);
+    write_fake_pe(lg);
+    CHECK(gz_dos_launcher(sub, rel, sizeof rel) == 0 &&
+          !strcmp(rel, "MYGAME.EXE"), "dos launcher (nazwa=katalog)");
+    CHECK(gz_linux_launcher(sub, rel, sizeof rel) != 0,
+          "brak launchera linux w katalogu DOS");
 }
 
 /* ---------- języki (EN domyślnie) + aliasy akcji ---------- */
@@ -331,6 +454,74 @@ static void test_library(void) {
 
     gz_lib_stats st;
     CHECK(gz_library_stats(lib, &st) == 0 && st.total == 6 && st.favorites == 1, "stats");
+    gz_library_close(lib);
+}
+
+/* ---------- biblioteka: przeniesienie gry bez duplikatu [missing] ---------- */
+static void sl_push(gz_scan_list *l, const char *path, const char *name,
+                    const char *plat) {
+    if (l->len == l->cap) {
+        l->cap = l->cap ? l->cap * 2 : 8;
+        l->items = gz_xrealloc(l->items, l->cap * sizeof *l->items);
+    }
+    gz_scan_item it = { gz_strdup(path), gz_strdup(name), gz_strdup(plat), 0, 0 };
+    l->items[l->len++] = it;
+}
+
+static void test_library_dedupe(void) {
+    char dir[] = "/tmp/gz-ded-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "dedupe mkdtemp");
+    char db[300];
+    snprintf(db, sizeof db, "%s/lib.db", dir);
+    gz_library *lib = gz_library_open(db);
+    CHECK(lib != NULL, "dedupe open");
+
+    /* stary wpis (gra kiedyś leżała w Games root) + ulubiona */
+    gz_scan_list sl;
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/Games/A.nes", "A", "nes");
+    CHECK(gz_library_sync(lib, &sl) == 0, "sync old path");
+    gz_scan_list_free(&sl);
+    gz_game_list l;
+    CHECK(gz_library_query(lib, NULL, 0, 0, &l) == 0 && l.len == 1, "1 wpis");
+    long id = l.items[0].id;
+    gz_library_set_favorite(lib, id, 1);
+    gz_game_list_free(&l);
+
+    /* przeniesienie: ta sama nazwa+platforma, nowa ścieżka */
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/Games/Nintendo/NES/A.nes", "A", "nes");
+    CHECK(gz_library_sync(lib, &sl) == 0, "sync new path");
+    gz_scan_list_free(&sl);
+    CHECK(gz_library_query(lib, NULL, 0, 0, &l) == 0 && l.len == 1,
+          "po przeniesieniu bez duplikatu");
+    if (l.len == 1) {
+        CHECK(!strcmp(l.items[0].path, "/g/Games/Nintendo/NES/A.nes"),
+              "stary wpis podąża za plikiem");
+        CHECK(l.items[0].favorite == 1, "ulubiona przetrwała przeniesienie");
+        CHECK(l.items[0].missing == 0, "brak [missing] po sync");
+    }
+    gz_game_list_free(&l);
+
+    /* gra bez odpowiednika zostaje [missing] (nie znika — to jej grób) */
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/Games/B.nes", "B", "nes");
+    CHECK(gz_library_sync(lib, &sl) == 0, "sync B");
+    gz_scan_list_free(&sl);
+    memset(&sl, 0, sizeof sl);
+    sl_push(&sl, "/g/Games/Nintendo/NES/A.nes", "A", "nes");
+    CHECK(gz_library_sync(lib, &sl) == 0, "sync bez B");
+    gz_scan_list_free(&sl);
+    CHECK(gz_library_query(lib, NULL, 0, 0, &l) == 0 && l.len == 2,
+          "B zostaje jako [missing], A żyje");
+    int a_ok = 0, b_missing = 0;
+    for (size_t i = 0; i < l.len; i++) {
+        if (!strcmp(l.items[i].name, "A") && !l.items[i].missing) a_ok = 1;
+        if (!strcmp(l.items[i].name, "B") && l.items[i].missing) b_missing = 1;
+    }
+    CHECK(a_ok, " A aktywny");
+    CHECK(b_missing, " B oznaczony missing");
+    gz_game_list_free(&l);
     gz_library_close(lib);
 }
 
@@ -533,6 +724,55 @@ static void test_backend(void) {
     snprintf(conf, sizeof conf, "%s/Games/Config/dosbox/MK.conf", home);
     CHECK(gz_file_exists(conf), "dosbox conf generated");
     gz_strlist_free(&argv);
+
+    /* FIX: katalog gry DOS — mount SAMEGO katalogu + launcher z wnętrza
+     * (wcześniej: mount rodzica + cmd = nazwa katalogu → DOSBox
+     * „Illegal command” i gra wywalała się przy starcie) */
+    char mdir[400], mfile[400];
+    snprintf(mdir, sizeof mdir, "%s/Games/DOS/MK2", home);
+    CHECK(gz_mkdirs(mdir, 0755) == 0, "MK2 dir");
+    snprintf(mfile, sizeof mfile, "%s/MK2.EXE", mdir);
+    { FILE *f = fopen(mfile, "wb"); if (f) { fputs("MZ", f); fclose(f); } }
+    snprintf(mfile, sizeof mfile, "%s/data.txt", mdir);
+    { FILE *f = fopen(mfile, "wb"); if (f) { fputs("d", f); fclose(f); } }
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bd, mdir, "dos", "MK2", &cfg, &argv) == 0,
+          "dosbox folder argv");
+    gz_strlist_free(&argv);
+    char fconf[400], *ftxt = NULL;
+    snprintf(fconf, sizeof fconf, "%s/Games/Config/dosbox/MK2.conf", home);
+    CHECK(gz_read_file(fconf, &ftxt, NULL) == 0 && ftxt != NULL, "MK2.conf");
+    if (ftxt) {
+        char mountline[460];
+        snprintf(mountline, sizeof mountline, "mount c \"%s\"", mdir);
+        CHECK(strstr(ftxt, mountline) != NULL, "mount = katalog gry");
+        CHECK(strstr(ftxt, "MK2.EXE") != NULL, "cmd = launcher z katalogu");
+        free(ftxt);
+        ftxt = NULL;
+    }
+
+    /* FIX: plik-zip gry DOS — rozpakowanie (unzip) + uruchomienie */
+    char zpath[400];
+    snprintf(zpath, sizeof zpath, "%s/Games/DOS/zk.zip", home);
+    write_min_zip_mem(zpath, "ZK.EXE", "MZ", 2);
+    gz_strlist_init(&argv);
+    CHECK(gz_backend_build_argv(bd, zpath, "dos", "zk", &cfg, &argv) == 0,
+          "dosbox zip argv");
+    gz_strlist_free(&argv);
+    char zconf[400], *ztxt = NULL;
+    snprintf(zconf, sizeof zconf, "%s/Games/Config/dosbox/zk.conf", home);
+    CHECK(gz_read_file(zconf, &ztxt, NULL) == 0 && ztxt != NULL, "zk.conf");
+    if (ztxt) {
+        int unzip_ok = access("/usr/bin/unzip", X_OK) == 0;
+        if (unzip_ok) {
+            CHECK(strstr(ztxt, "unpacked/zk") != NULL, "zip → rozpakowany dir");
+            CHECK(strstr(ztxt, "ZK.EXE") != NULL, "cmd z rozpakowanego zipa");
+        } else {
+            CHECK(strstr(ztxt, "install unzip") != NULL,
+                  "brak unzip → komunikat zamiast cichego wyjścia");
+        }
+        free(ztxt);
+    }
 
     /* retroarch: wymaga binarki — symuluj dostępność */
     gz_backend *br = gz_backend_by_id("retroarch");
@@ -910,10 +1150,10 @@ static void test_ui_nav(void) {
     memset(&ev, 0, sizeof ev);
     ev.pressed = 1;
 
-    /* menu:10 pozycji (0..9; Display przeniesiony do Settings) —
-     * dziewięć dół = Settings */
-    for (int i = 0; i < 9; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
-    CHECK(a.home_sel == 9, "home_sel = Settings");
+    /* menu:11 pozycji (0..10; + Windows Games po Linux) —
+     * dziesięć dół = Settings */
+    for (int i = 0; i < 10; i++) { ev.act = GZ_ACT_DOWN; gz_app_key(&a, &ev); }
+    CHECK(a.home_sel == 10, "home_sel = Settings");
     ev.act = GZ_ACT_ENTER; gz_app_key(&a, &ev);
     CHECK(a.screen == SCR_SETTINGS, "enter -> Settings");
 
@@ -960,7 +1200,10 @@ int main(void) {
     test_util();
     test_scanner();
     test_scanner_linux();
+    test_scanner_gog();
+    test_util_formats();
     test_library();
+    test_library_dedupe();
     test_config();
     test_display();
     test_input();

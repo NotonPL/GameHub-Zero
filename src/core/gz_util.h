@@ -61,4 +61,18 @@ char  *gz_basename_noext(const char *path, char *out, size_t outsz);
 /* FNV-1a */
 unsigned long gz_hash(const char *s);
 
+/* ---- formaty plików gier ---- */
+bool gz_is_pe(const char *path);      /* Windows: MZ + nagłówek PE */
+bool gz_is_dos_mz(const char *path);  /* DOS: MZ bez nagłówka PE */
+/* ELF: true gdy magia poprawna; machine (opcjonalnie) = e_machine
+ * (0xB7 = AArch64, 0x3E = x86-64). */
+bool gz_is_elf(const char *path, unsigned short *machine);
+
+/* Launcher gry w katalogu (poziom top — bez schodzenia w podkatalogi):
+ * DOS: exe (MZ bez PE) / com / bat, pomija instalatory (setup/unins/…);
+ *   zwraca ścieżkę względną (z '/'), 0 = OK.
+ * Linux: plik o nazwie katalogu (ELF) albo <nazwa>.sh. */
+int  gz_dos_launcher(const char *dir, char *out, size_t outsz);
+int  gz_linux_launcher(const char *dir, char *out, size_t outsz);
+
 #endif

@@ -238,8 +238,13 @@ CREATE TABLE games (
 CREATE TABLE meta ( key TEXT PRIMARY KEY, value TEXT ); -- schema_version, scan_ts…
 ```
 
-- Skan **dodaje/aktualizuje**, **nigdy nie usuwa** wpisów automatycznie
-  (usunięcie pliku → wpis oznaczany `missing=1` przy skanie, ręczne czyszczenie w UI).
+- Skan **dodaje/aktualizuje** wpisy; **nie usuwa gier** automatycznie
+  (usunięcie pliku → wpis `missing=1` przy skanie; wpis zostaje jako „grób”
+  dla ulubionych/notatek). Wyjątek: **scalanie duplikatu po przeniesieniu** —
+  gdy ta sama nazwa+platforma istnieje na nowej ścieżce, stary wpis
+  [missing] **podąża za plikiem** (ulubione zachowane), a zbędne kopie
+  [missing] tej samej gry są usuwane — All Games nie pokazuje gry
+  dwukrotnie z napisem [missing].
 - Oryginalne pliki gier: **tylko odczyt** (skan otwiera je do odczytu nagłówków).
 - Eksport/import biblioteki: JSON (`meta`+`games`) — przyszłość (profile użytkowników).
 

@@ -3,7 +3,9 @@
 [![CI](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg)](https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/NotonPL/GameHub-Zero/releases)
-[![Testy: 223 OK](https://img.shields.io/badge/testy-223%20OK-brightgreen.svg)](tests/test_all.c)
+[![Testy: 273 OK](https://img.shields.io/badge/testy-273%20OK-brightgreen.svg)](tests/test_all.c)
+
+![GameHub Zero — retro launcher](docs/hero.png)
 
 **Uniwersalny launcher emulatorów i gier dla M5Stack Cardputer Zero / Gh0st OS.**
 
@@ -13,10 +15,15 @@ uruchamia **zewnętrzne emulatory jako osobne procesy** (RetroArch, DOSBox,
 ScummVM, gry natywne). Dodanie platformy = deskryptor backendu, bez
 przebudowy launchera.
 
+**Wykrywanie gier**: ROM-y po rozszerzeniu, **katalogi gier** po zawartości
+(DOS = MZ bez PE, Windows = PE, Linux = ELF/<nazwa>), instalatory GOG
+(`setup_*.exe` → kategoria *Windows*), **przeniesienie gry = ten sam wpis**
+(stary wpis [missing] podąża za plikiem — bez duplikatów w All Games).
+
 **Język interfejsu: angielski (domyślnie)**, polski do przełączenia w
 *Settings → Language* (zapis w `config.json → ui.language`).
 
-**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.5 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)** ·
+**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.65 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)** ·
 **[Jak dodać emulatory](docs/emulators.md)** ·
 **[Diagnostyka `--check`](README.md#emulatory--jak-dodać-różne-platformy)**
 
@@ -49,7 +56,7 @@ Tryb symulatora (wzorowany na `--sim` Gh0st SDK):
 ## Instalacja na urządzeniu (Gh0st OS)
 
 Najprościej: **[pobierz `gamehub-zero_0.1.0_arm64.deb`](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
-(~0.5 MB — link prowadzi prosto do pliku; kopia także w katalogu `releases/`,
+(~0.65 MB — link prowadzi prosto do pliku; kopia także w katalogu `releases/`,
 SHA256 w [notatce release'a](https://github.com/NotonPL/GameHub-Zero/releases/tag/v0.1.0))
 i na urządzeniu:
 
@@ -100,9 +107,10 @@ gamehub-zero --check             # 0 = wszystko gotowe, 1 = są braki — pokaż
 | Platformy | Backend | Pakiet |
 |---|---|---|
 | NES, SNES, GB, GBC, GBA, SMS, GG, MD, PS1 | RetroArch + osobne rdzenie `*_libretro.so` | `sudo apt install retroarch` |
-| DOS (`.exe/.com/.bat/.zip`) | DOSBox / DOSBox-Staging | `sudo apt install dosbox` |
+| DOS (plik, **katalog gry**, `.zip`) | DOSBox / DOSBox-Staging — launcher sam znajduje `exe/com/bat` w katalogu, zip rozpakowuje (`unzip`) | `sudo apt install dosbox` |
 | Przygodowe (katalog + plik `.scummvm`) | ScummVM | `sudo apt install scummvm` |
-| Linux aarch64 | binarka gry (ELF ARM64) | — |
+| Linux aarch64 (plik **lub katalog** z `gra`/`gra.sh`) | binarka gry (ELF ARM64) | — |
+| Windows / instalatory GOG (`setup_*.exe`) | **bez backendu** — gra jest widoczna w bibliotece, start pokazuje jawny komunikat (brak Wine/Box64) | — |
 
 **Rdzenie libretro** (bez nich RetroArch nie odpali żadnej z 9 platform):
 skopiuj pliki `*_libretro.so` do `~/Games/Config/retroarch/cores/`
@@ -159,7 +167,7 @@ platforma → rdzeń, warianty i rozwiązywanie problemów:
 | Etap | Zakres | Status |
 |---|---|---|
 | 1 | Audyt środowiska i ekosystemu | ✅ `docs/audit.md` |
-| 2 | Minimalny launcher (UI, skan, biblioteka, procesy, config, klawiatura) | ✅ `make test` (120 testów), symulator |
+| 2 | Minimalny launcher (UI, skan, biblioteka, procesy, config, klawiatura) | ✅ `make test` (273 testy), symulator |
 | 3 | Emulator Manager: RetroArch (NES…PS1) + DOSBox + ScummVM | ✅ detekcja/argv/eksport configów; ⏳ test na urządzeniu |
 | 4 | HDMI: hot-plug, przełączanie, polityki, rozdzielczości | ✅ detekcja + przełączanie fb + tryby sysfs + ramka (mock w testach); ⏳ na sprzęcie |
 | 5 | Kontrolery USB/BT + profile mapowania | ⏳ |

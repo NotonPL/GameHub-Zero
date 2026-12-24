@@ -4,8 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <strings.h>            /* strncasecmp */
 #include <sys/stat.h>
 #include <errno.h>
+#include <dirent.h>
 
 /* ---------------- bufor ---------------- */
 
@@ -249,4 +251,137 @@ unsigned long gz_hash(const char *s) {
         h *= 1099511628211UL;
     }
     return h;
+}
+
+/* ---------------- formaty plików gier ---------------- */
+
+static int read_at(const char *path, long off, void *buf, size_t n) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    if (fseek(f, off, SEEK_SET) != 0) { fclose(f); return 0; }
+    size_t got = fread(buf, 1, n, f);
+    fclose(f);
+    return got == n;
+}
+
+bool gz_is_pe(const char *path) {
+    unsigned char h[64];
+    if (!path || !read_at(path, 0, h, sizeof h)) return false;
+    if (h[0] != 'M' || h[1] != 'Z') return false;
+    unsigned lfanew = (unsigned)h[0x3C] | ((unsigned)h[0x3D] << 8) |
+                      ((unsigned)h[0x3E] << 16) | ((unsigned)h[0x3F] << 24);
+    if (lfanew < 0x40 || lfanew > 0x10000) return false;
+    unsigned char sig[4];
+    if (!read_at(path, (long)lfanew, sig, 4)) return false;
+    return sig[0] == 'P' && sig[1] == 'E' && sig[2] == 0 && sig[3] == 0;
+}
+
+bool gz_is_dos_mz(const char *path) {
+    unsigned char h[2];
+    if (!path || !read_at(path, 0, h, 2)) return false;
+    if (h[0] != 'M' || h[1] != 'Z') return false;
+    return !gz_is_pe(path);
+}
+
+bool gz_is_elf(const char *path, unsigned short *machine) {
+    unsigned char h[20];
+    if (!path || !read_at(path, 0, h, sizeof h)) return false;
+    if (h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') return false;
+    if (machine) *machine = (unsigned short)(h[18] | ((unsigned)h[19] << 8));
+    return true;
+}
+
+/* Nazwy plików/ów instalatora i narzędzi (pomijane przy szukaniu launchera). */
+static int is_tool_name(const char *name) {
+    static const char *const pre[] = { "unins", "setup", "install",
+                                      "uninstall", "dosbox", NULL };
+    for (int i = 0; pre[i]; i++)
+        if (!strncasecmp(name, pre[i], strlen(pre[i]))) return 1;
+    return 0;
+}
+
+static int looks_dos_file(const char *path, const char *name) {
+    if (gz_ends_with_ci(name, ".exe")) return gz_is_dos_mz(path);
+    if (gz_ends_with_ci(name, ".com") || gz_ends_with_ci(name, ".bat"))
+        return !is_tool_name(name);
+    return 0;
+}
+
+int gz_dos_launcher(const char *dir, char *out, size_t outsz) {
+    if (!dir || !out || !outsz) return -1;
+    out[0] = 0;
+    DIR *dp = opendir(dir);
+    if (!dp) return -1;
+    char dname[512];
+    gz_basename_noext(dir, dname, sizeof dname);
+
+    char best[1024]; int best_tier = 99; int found = 0;
+    struct dirent *e;
+    while ((e = readdir(dp))) {
+        if (e->d_name[0] == '.') continue;
+        char p[2048];
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!looks_dos_file(p, e->d_name)) continue;
+
+        /* tier0: nazwa jak katalog;1: .bat; 2: .exe; 3: .com */
+        int tier = 3;
+        if (gz_ends_with_ci(e->d_name, ".exe")) tier = 2;
+        if (gz_ends_with_ci(e->d_name, ".com")) tier = 3;
+        if (gz_ends_with_ci(e->d_name, ".bat")) tier = 1;
+        char ne[512];
+        snprintf(ne, sizeof ne, "%s", e->d_name);
+        size_t nl = strlen(ne);
+        while (nl > 0 && ne[nl - 1] != '.') nl--;   /* obetnij rozszerzenie */
+        if (nl > 0 && ne[nl - 1] == '.') ne[nl - 1] = 0;
+        if (nl > 1 && gz_strcasecmp(ne, dname) == 0) tier = 0;
+
+        if (!found || tier < best_tier ||
+            (tier == best_tier && gz_strcasecmp(e->d_name, best) < 0)) {
+            snprintf(best, sizeof best, "%s", e->d_name);
+            best_tier = tier;
+            found = 1;
+        }
+    }
+    closedir(dp);
+    if (!found) return -1;
+    snprintf(out, outsz, "%s", best);
+    return 0;
+}
+
+int gz_linux_launcher(const char *dir, char *out, size_t outsz) {
+    if (!dir || !out || !outsz) return -1;
+    out[0] = 0;
+    DIR *dp = opendir(dir);
+    if (!dp) return -1;
+    char dname[512];
+    gz_basename_noext(dir, dname, sizeof dname);
+
+    struct dirent *e;
+    while ((e = readdir(dp))) {
+        if (e->d_name[0] == '.') continue;
+        char p[2048];
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (gz_is_elf(p, NULL) && gz_strcasecmp(e->d_name, dname) == 0) {
+            snprintf(out, outsz, "%s", p);
+            closedir(dp);
+            return 0;
+        }
+        if (gz_ends_with_ci(e->d_name, ".sh")) {
+            char ne[512];
+            snprintf(ne, sizeof ne, "%s", e->d_name);
+            size_t nl = strlen(ne);
+            if (nl > 3) ne[nl - 3] = 0;             /* obetnij .sh */
+            if (gz_strcasecmp(ne, dname) == 0) {
+                snprintf(out, outsz, "%s", p);
+                closedir(dp);
+                return 0;
+            }
+        }
+    }
+    closedir(dp);
+    return -1;
 }

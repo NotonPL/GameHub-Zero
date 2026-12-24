@@ -123,15 +123,53 @@ static int zip_looks_like_dos(const char *path) {
 }
 
 static int is_elf_aarch64(const char *path) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return 0;
-    unsigned char mag[20];
-    size_t got = fread(mag, 1, sizeof mag, f);
-    fclose(f);
-    if (got < 20 || mag[0] != 0x7f || mag[1] != 'E' || mag[2] != 'L' || mag[3] != 'F')
-        return 0;
-    /* e_machine offset 18: 0xB7 = AArch64 */
-    return mag[18] == 0xB7 && mag[19] == 0x00;
+    unsigned short mach = 0;
+    if (!gz_is_elf(path, &mach)) return 0;
+    return mach == 0xB7;                /* e_machine: AArch64 */
+}
+
+/* Nazwa katalogu nie może być strukturą biblioteki (kontenerem) —
+ * inaczej cały Games/DOS albo Games/Other „byłby jedną grą”. */
+static int is_container_name(const char *name) {
+    static const char *const c[] = { "DOS", "Nintendo", "Sega", "Sony",
+                                    "ScummVM", "Linux", "Other", "Config",
+                                    "Saves", "States", "Screenshots", "BIOS",
+                                    NULL };
+    for (int i = 0; c[i]; i++)
+        if (gz_strcasecmp(name, c[i]) == 0) return 1;
+    return 0;
+}
+
+/* Katalog-gra POZA ścieżkami specjalistycznymi (Other/, root): decyduje
+ * zawartość na POZIOMIE TOP — patrz gz_dos_launcher/gz_linux_launcher.
+ * Priorytet: DOS (MZ) > Windows (PE) > Linux (ELF/.sh = nazwa katalogu). */
+enum { DK_NONE = 0, DK_DOS, DK_WIN, DK_LINUX };
+
+static int dir_game_kind(const char *dir, const char *dname) {
+    if (is_container_name(dname)) return DK_NONE;
+    char rel[1024];
+    if (gz_dos_launcher(dir, rel, sizeof rel) == 0) return DK_DOS;
+
+    int has_pe = 0;
+    DIR *dp = opendir(dir);
+    if (dp) {
+        struct dirent *e;
+        while ((e = readdir(dp))) {
+            if (e->d_name[0] == '.') continue;
+            char p[2048];
+            snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+            struct stat st;
+            if (stat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            if (gz_ends_with_ci(e->d_name, ".exe") && gz_is_pe(p)) {
+                has_pe = 1;             /* np. setup_*.exe / gra Windows */
+                break;
+            }
+        }
+        closedir(dp);
+    }
+    if (has_pe) return DK_WIN;
+    if (gz_linux_launcher(dir, rel, sizeof rel) == 0) return DK_LINUX;
+    return DK_NONE;
 }
 
 const char *gz_platform_display_name(const char *id) {
@@ -144,7 +182,8 @@ const char *gz_platform_display_name(const char *id) {
         { "sms", "Master System" }, { "gg", "Game Gear" },
         { "md", "Mega Drive" }, { "ps1", "PS1" }, { "psp", "PSP" },
         { "dos", "DOS" }, { "scummvm", "ScummVM" },
-        { "linux", "Linux" }, { "pce", "PCE" }, { "ngp", "Neo Geo Pocket" },
+        { "linux", "Linux" }, { "win", "Windows" },
+        { "pce", "PCE" }, { "ngp", "Neo Geo Pocket" },
         { "ws", "WonderSwan" }, { "a2600", "Atari 2600" }, { "a7800", "Atari 7800" },
         { "lynx", "Atari Lynx" }, { "other", "Other" }, { "unknown", "Unknown" },
         { NULL, NULL }
@@ -163,6 +202,7 @@ const char *gz_platform_group(const char *id) {
     if (!strcmp(id, "dos")) return "DOS";
     if (!strcmp(id, "scummvm")) return "Adventure";
     if (!strcmp(id, "linux")) return "Linux";
+    if (!strcmp(id, "win")) return "Windows";
     return "Other";
 }
 
@@ -274,6 +314,24 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
                     continue;
                 }
             }
+            if (!plat) {
+                /* Katalogi bez reguły ścieżkowej (Other/, root): zawartość
+                 * decyduje — grą jest katalog z launcherem na top level
+                 * (DOS/Windows/Linux, patrz dir_game_kind). */
+                int k = dir_game_kind(path, e->d_name);
+                if (k == DK_DOS) {
+                    add_dir_game(out, path, "dos", e->d_name);
+                    continue;
+                }
+                if (k == DK_WIN) {
+                    add_dir_game(out, path, "win", e->d_name);
+                    continue;
+                }
+                if (k == DK_LINUX) {
+                    add_dir_game(out, path, "linux", e->d_name);
+                    continue;
+                }
+            }
             if (is_platform_dir || depth > 0 || plat) {
                 scan_dir(games_root, path, nrel, out, depth + 1);
             } else {
@@ -282,36 +340,48 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
             }
         } else if (S_ISREG(st.st_mode)) {
             if (st.st_size == 0) continue;
-            const char *plat = platform_from_path(path);
-            if (plat && !strcmp(plat, "dos")) {
-                for (int i = 0; DOS_EXTS[i]; i++)
-                    if (has_ext(e->d_name, DOS_EXTS[i])) { add_file(out, path, "dos"); plat = NULL; break; }
-                if (!plat) continue;
+            const char *hint = platform_from_path(path);
+            if (hint && !strcmp(hint, "dos")) {
+                /* pod /DOS/: exe to MZ bez PE; PE = narzędzie Windows
+                 * (win, żeby było widoczne), com/bat = DOS, zip po skanie */
+                if (gz_ends_with_ci(e->d_name, ".exe")) {
+                    add_file(out, path, gz_is_pe(path) ? "win" : "dos");
+                    continue;
+                }
+                if (gz_ends_with_ci(e->d_name, ".com") ||
+                    gz_ends_with_ci(e->d_name, ".bat")) {
+                    add_file(out, path, "dos");
+                    continue;
+                }
                 if (is_zip(e->d_name)) {
                     if (zip_looks_like_dos(path)) add_file(out, path, "dos");
                     continue;
                 }
                 continue; /* inne pliki w DOS/ pomijamy */
             }
-            if (plat && !strcmp(plat, "linux")) {
+            if (hint && !strcmp(hint, "linux")) {
                 /* w Linux/ tylko wykonywalne ELF aarch64 — pliki danych gry
                  * (bmp/wav/ogg w podkatalogach) NIE są grami (fix: Linux 31) */
                 if (is_elf_aarch64(path)) add_file(out, path, "linux");
                 continue;
             }
-            if (!plat) {
-                for (int i = 0; EXT_RULES[i].ext; i++)
-                    if (has_ext(e->d_name, EXT_RULES[i].ext)) {
-                        plat = EXT_RULES[i].platform;
-                        break;
-                    }
-            }
-            if (!plat) {
-                if (is_zip(e->d_name)) {
-                    if (zip_looks_like_dos(path)) plat = "dos";
-                } else if (is_elf_aarch64(path)) {
-                    plat = "linux";
+            /* Pozostałe pliki: najpierw rozszerzenie (działa też w
+             * katalogach retro — cover.png w NES/ NIE jest grą), potem
+             * zawartość pliku — ale TYLKO poza ścieżkami specjalnymi. */
+            const char *plat = NULL;
+            for (int i = 0; EXT_RULES[i].ext; i++)
+                if (has_ext(e->d_name, EXT_RULES[i].ext)) {
+                    plat = EXT_RULES[i].platform;
+                    break;
                 }
+            if (!plat && is_zip(e->d_name)) {
+                if (zip_looks_like_dos(path)) plat = "dos";
+            } else if (!plat && !hint) {
+                if (gz_is_pe(path)) plat = "win";           /* Windows/instalator */
+                else if (gz_is_dos_mz(path)) plat = "dos";  /* stary DOS (MZ) */
+                else if (gz_ends_with_ci(e->d_name, ".com") ||
+                         gz_ends_with_ci(e->d_name, ".bat")) plat = "dos";
+                else if (is_elf_aarch64(path)) plat = "linux";
             }
             if (plat) add_file(out, path, plat);
             /* bez rozpoznania: nie dodajemy — użytkownik przypisze ręcznie przez UI */

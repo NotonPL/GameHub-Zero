@@ -93,12 +93,24 @@ static char *get_meta(sqlite3 *db, const char *key) {
 int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
     if (!lib || !scan) return -1;
     exec_sql(lib->db, "BEGIN");
-    sqlite3_stmt *up = NULL, *miss = NULL;
+    sqlite3_stmt *up = NULL, *miss = NULL, *mv = NULL, *dup = NULL;
     sqlite3_prepare_v2(lib->db,
         "INSERT INTO games(path,name,platform,missing) VALUES(?,?,?,0) "
         "ON CONFLICT(path) DO UPDATE SET name=excluded.name, platform=excluded.platform, missing=0",
         -1, &up, NULL);
     sqlite3_prepare_v2(lib->db, "UPDATE games SET missing=1", -1, &miss, NULL);
+    /* Przeniesienie gry (ta sama nazwa+platforma, inna ścieżka): stary
+     * wpis [missing] PODĄŻA za plikiem (z ulubionymi/notatkami) zamiast
+     * zostawać duplikatem; pozostałe niepasujące brakujące = usuwanie. */
+    sqlite3_prepare_v2(lib->db,
+        "UPDATE games SET path=?1, missing=0 "
+        "WHERE rowid=(SELECT rowid FROM games WHERE missing=1 AND name=?2 "
+        "  AND platform=?3 AND path<>?1 LIMIT 1) "
+        "  AND NOT EXISTS(SELECT 1 FROM games WHERE path=?1)",
+        -1, &mv, NULL);
+    sqlite3_prepare_v2(lib->db,
+        "DELETE FROM games WHERE missing=1 AND name=?2 AND platform=?3 AND path<>?1",
+        -1, &dup, NULL);
 
     if (miss) { sqlite3_step(miss); sqlite3_finalize(miss); }
 
@@ -106,6 +118,22 @@ int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
     for (size_t i = 0; i < scan->len; i++) {
         const gz_scan_item *it = &scan->items[i];
         if (!up) break;
+        if (mv) {
+            sqlite3_bind_text(mv, 1, it->path, -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(mv, 2, it->name, -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(mv, 3, it->platform, -1, SQLITE_TRANSIENT);
+            sqlite3_step(mv);
+            sqlite3_reset(mv);
+            sqlite3_clear_bindings(mv);
+        }
+        if (dup) {
+            sqlite3_bind_text(dup, 1, it->path, -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(dup, 2, it->name, -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(dup, 3, it->platform, -1, SQLITE_TRANSIENT);
+            sqlite3_step(dup);
+            sqlite3_reset(dup);
+            sqlite3_clear_bindings(dup);
+        }
         sqlite3_bind_text(up, 1, it->path, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(up, 2, it->name, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(up, 3, it->platform, -1, SQLITE_TRANSIENT);
@@ -114,6 +142,8 @@ int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
         sqlite3_clear_bindings(up);
     }
     sqlite3_finalize(up);
+    if (mv) sqlite3_finalize(mv);
+    if (dup) sqlite3_finalize(dup);
     char ts[32];
     snprintf(ts, sizeof ts, "%lld", (long long)time(NULL));
     set_meta(lib->db, "last_scan", ts);

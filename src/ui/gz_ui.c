@@ -117,6 +117,7 @@ static const home_item HOME_ITEMS[] = {
     { "Sony",              "Sony",              0, "group:Sony",     SCR_LIBRARY },
     { "DOS Games",         "Gry DOS",           0, "group:DOS",      SCR_LIBRARY },
     { "Linux Games",       "Gry Linux",         0, "group:Linux",    SCR_LIBRARY },
+    { "Windows Games",     "Gry Windows",       0, "group:Windows",  SCR_LIBRARY },
     { "Favorites",         "Ulubione",          0, "fav",             SCR_LIBRARY },
     { "Emulators",         "Emulatory",         1, NULL,              SCR_EMULATORS },
     { "Controllers",       "Kontrolery",        1, NULL,              SCR_INPUTS },
@@ -191,7 +192,7 @@ static void draw_home(gz_app *a) {
             char cnt[48];
             gz_i18n_games(cnt, sizeof cnt, (size_t)st.total);
             snprintf(line, sizeof line, "%s  (%s)", lab, cnt);
-        } else if (idx == 6)
+        } else if (HOME_ITEMS[idx].arg && !strcmp(HOME_ITEMS[idx].arg, "fav"))
             snprintf(line, sizeof line, "%s  (%d)", lab, st.favorites);
         else
             snprintf(line, sizeof line, "%s", lab);
@@ -266,7 +267,7 @@ static void draw_library(gz_app *a) {
 
 static const char *const PLATFORM_CYCLE[] = {
     "nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md",
-    "ps1", "psp", "dos", "scummvm", "linux", "other", "unknown", NULL
+    "ps1", "psp", "dos", "scummvm", "linux", "win", "other", "unknown", NULL
 };
 
 static const gz_game *detail_game(gz_app *a) {
@@ -852,8 +853,18 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
         }
     }
 
-    if (gz_backend_build_argv(b, g->path, g->platform, g->name, &a->cfg, &argv) != 0 ||
-        argv.len == 0) {
+    int brc = gz_backend_build_argv(b, g->path, g->platform, g->name, &a->cfg, &argv);
+    if (brc == -2) {
+        /* ELF innej architektury (np. x86-64 z GOG) — brak emulacji CPU */
+        gz_strlist_free(&argv);
+        gz_app_dialog(a, T("Unsupported CPU", "Nieobsługiwana architektura"),
+                      T("%s: x86-64 build, device is arm64 — cannot run natively.",
+                        "%s: build x86-64, urządzenie arm64 — nie uruchomi się natywnie."),
+                      g->name);
+        g_dialog_open = 1;
+        return;
+    }
+    if (brc != 0 || argv.len == 0) {
         gz_strlist_free(&argv);
         gz_app_dialog(a, T("Error", "Błąd"), T("Could not build the launch command line.", "Nie udało się zbudować linii uruchomienia."));
         g_dialog_open = 1;

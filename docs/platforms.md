@@ -15,9 +15,10 @@ Legenda kolumn: RAM/CPU — szacunki z `docs/audit.md` §6.
 | GBA | RetroArch (mgba) | ✅ | ✅ | 50–80 MB | średni | 🟡 | 🟡 | ✅ | repo + SYM |
 | SMS/GG/MD | RetroArch (genesis_plus_gx) | ✅ | ✅ | 40–70 MB | niski/śr. | 🟡 | 🟡 | ✅ | repo + SYM |
 | PS1 | RetroArch (pcsx_rearmed) | ✅ | 🟡 | 120–200 MB | wysoki | 🟡 | 🟡 | ✅ | repo; **FPS → URZĄDZENIE** |
-| DOS | DOSBox / dosbox-staging | ✅ | 🟡 | 80–150 MB | średni/wysoki | 🟡 | 🟡 | ✅ | SYM (gen. conf); URZĄDZENIE (MK, Arena) |
+| DOS | DOSBox / dosbox-staging | ✅ | 🟡 | 80–150 MB | średni/wysoki | 🟡 | 🟡 | ✅ | SYM (folder, zip, pojedynczy exe); URZĄDZENIE (MK, Arena) |
 | ScummVM | ScummVM | ✅ | 🟡 | 60–120 MB | niski/śr. | 🟡 | 🟡 | ✅ | SYM (.scummvm target); URZĄDZENIE |
-| Linux ARM64 | exec ELF | ✅ | ✅ | zależnie | — | 🟡 | 🟡 | 🟡 | SYM |
+| Linux ARM64 | exec ELF | ✅ | ✅ | zależnie | — | 🟡 | 🟡 | 🟡 | SYM (także katalog gry = ELF/<nazwa>) |
+| Windows (GOG itp.) | — | 🔴 | 🟡 | — | — | — | — | — | **widoczność + jawny komunikat** (bez Wine/Box64); limit #3 |
 | PSP | PPSSPP | ✅ | 🔴 | >250 MB | za wysoki | — | — | — | **nie wdrażamy** (A53@1GHz) |
 | NDS | — | 🟡 | 🔴 | — | za wysoki | — | — | — | **poza zakresem** |
 

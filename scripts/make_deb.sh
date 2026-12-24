@@ -27,8 +27,14 @@ sed -i "s/^Version:.*/Version: $VER/" "$DIST/DEBIAN/control"
 sed -i "s/^Architecture:.*/Architecture: $ARCH/" "$DIST/DEBIAN/control"
 install -m 0755 "$BIN" "$DIST/usr/share/APPLaunch/bin/gamehub-zero"
 cp packaging/gamehub-zero.desktop "$DIST/usr/share/APPLaunch/applications/gamehub-zero.desktop"
-python3 scripts/make_icon.py vendor/font8x8-master/font8x8_basic.h \
-    "$DIST/usr/share/APPLaunch/share/images/gamehub-zero.png"
+# ikona: nowa grafika z repo (ImageMagick, jeśli jest) → fallback: font8x8
+if command -v convert >/dev/null 2>&1; then
+    convert packaging/icon.png -resize 512x512 \
+        "$DIST/usr/share/APPLaunch/share/images/gamehub-zero.png"
+else
+    python3 scripts/make_icon.py vendor/font8x8-master/font8x8_basic.h \
+        "$DIST/usr/share/APPLaunch/share/images/gamehub-zero.png"
+fi
 {
     echo "GameHub Zero wbudowane zasoby:"
     echo "- SQLite (amalgamation, https://www.sqlite.org — domena publiczna)"

@@ -404,6 +404,59 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     free(text);
 }
 
+/* Cudzysłowy do shella (unzip przez system()) */
+static void shell_q(char *out, size_t osz, const char *s) {
+    size_t o = 0;
+    if (osz < 3) { out[0] = 0; return; }
+    out[o++] = '"';
+    for (; *s && o + 4 < osz; s++) {
+        if (*s == '"' || *s == '\\' || *s == '`' || *s == '$') out[o++] = '\\';
+        out[o++] = *s;
+    }
+    out[o++] = '"';
+    out[o] = 0;
+}
+
+static int have_unzip(void) {
+    static const char *const cands[] = { "/usr/bin/unzip", "/usr/local/bin/unzip",
+                                         "/bin/unzip", NULL };
+    for (int i = 0; cands[i]; i++)
+        if (access(cands[i], X_OK) == 0) return 1;
+    const char *path = getenv("PATH");
+    if (!path) return 0;
+    char buf[1024];
+    snprintf(buf, sizeof buf, "%s", path);
+    for (char *tok = strtok(buf, ":"); tok; tok = strtok(NULL, ":")) {
+        char p[600];
+        snprintf(p, sizeof p, "%s/unzip", tok);
+        if (access(p, X_OK) == 0) return 1;
+    }
+    return 0;
+}
+
+/* Rozpakuj zip gry do katalogu podrzędnego configa (idempotentnie:
+ * gdy launcher już jest — nie rozpakowujemy ponownie). */
+static int dos_extract_zip(const char *zip, const char *dest) {
+    if (!have_unzip()) return 0;
+    if (gz_mkdirs(dest, 0755) != 0) return 0;
+    char qzip[2300], qdest[2300], cmd[4800];
+    shell_q(qzip, sizeof qzip, zip);
+    shell_q(qdest, sizeof qdest, dest);
+    snprintf(cmd, sizeof cmd, "unzip -o -q -d %s %s", qdest, qzip);
+    return system(cmd) == 0;
+}
+
+static void dos_unpacked_dir(const char *game_name, char *out, size_t outsz) {
+    const gz_paths *p = gz_paths_get();
+    char safe[256];
+    snprintf(safe, sizeof safe, "%s", game_name ? game_name : "game");
+    for (char *c = safe; *c; c++)
+        if (*c == '/' || *c == '\\' || *c == '"' || *c == ':' || *c == '*' ||
+            *c == '?' || *c == '<' || *c == '>' || *c == '|')
+            *c = '_';
+    snprintf(out, outsz, "%s/dosbox/unpacked/%s", p ? p->config : "/tmp", safe);
+}
+
 static void gen_dosbox_cfg(const char *game_path, const char *game_name,
                            char *out, size_t outsz) {
     const gz_paths *p = gz_paths_get();
@@ -414,22 +467,81 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
     gz_mkdirs(dir, 0755);
     snprintf(out, outsz, "%s/%s.conf", dir, game_name ? game_name : "game");
 
-    /* katalog gry → C: */
-    char gdir[2048];
-    snprintf(gdir, sizeof gdir, "%s", game_path);
-    char *slash = strrchr(gdir, '/');
-    if (slash) *slash = 0;
+    /* C: = katalog gry (folder) albo katalog pliku; cmd = launcher */
+    char gdir[2048], cmd[1024];
+    int have_cmd = 0, need_unzip = 0;
+    char rel[1024];
+    cmd[0] = 0;
 
-    /* jak uruchomić: preferuj .exe, potem .com, .bat */
-    const char *base = strrchr(game_path, '/');
-    base = base ? base + 1 : game_path;
-    char cmd[1024];
-    if (gz_ends_with_ci(base, ".exe") || gz_ends_with_ci(base, ".com") ||
-        gz_ends_with_ci(base, ".bat")) {
-        snprintf(cmd, sizeof cmd, "%s", base);
+    if (gz_is_dir(game_path)) {
+        /* Katalog gry (GOG itp.): launcher NA GÓRZE katalogu (exe/com/bat),
+         * wcześniej fix: mount rodzica + cmd = nazwa katalogu → DOSBox
+         * kończył z „Illegal command” i gra „wywalała”. */
+        snprintf(gdir, sizeof gdir, "%s", game_path);
+        if (gz_dos_launcher(gdir, rel, sizeof rel) == 0) {
+            snprintf(cmd, sizeof cmd, "%s", rel);
+            have_cmd = 1;
+        } else {
+            /* sam zip w katalogu? rozpakuj i szukaj dalej */
+            DIR *dd = opendir(gdir);
+            char zpath[2300] = "";
+            if (dd) {
+                struct dirent *ee;
+                while ((ee = readdir(dd))) {
+                    if (ee->d_name[0] == '.' || !gz_ends_with_ci(ee->d_name, ".zip"))
+                        continue;
+                    snprintf(zpath, sizeof zpath, "%s/%s", gdir, ee->d_name);
+                    break;
+                }
+                closedir(dd);
+            }
+            if (zpath[0]) {
+                char dest[2300];
+                dos_unpacked_dir(game_name, dest, sizeof dest);
+                if (gz_dos_launcher(dest, rel, sizeof rel) != 0 &&
+                    !dos_extract_zip(zpath, dest))
+                    need_unzip = 1;
+                if (gz_dos_launcher(dest, rel, sizeof rel) == 0) {
+                    snprintf(gdir, sizeof gdir, "%s", dest);
+                    snprintf(cmd, sizeof cmd, "%s", rel);
+                    have_cmd = 1;
+                } else if (!need_unzip) {
+                    snprintf(gdir, sizeof gdir, "%s", dest);
+                }
+            }
+        }
+    } else if (gz_ends_with_ci(game_path, ".zip")) {
+        /* Plik-zip gry: rozpakuj do configa, uruchom z rozpakowanego */
+        char dest[2300];
+        dos_unpacked_dir(game_name, dest, sizeof dest);
+        if (gz_dos_launcher(dest, rel, sizeof rel) != 0 &&
+            !dos_extract_zip(game_path, dest))
+            need_unzip = 1;
+        if (gz_dos_launcher(dest, rel, sizeof rel) == 0) {
+            snprintf(gdir, sizeof gdir, "%s", dest);
+            snprintf(cmd, sizeof cmd, "%s", rel);
+            have_cmd = 1;
+        } else if (need_unzip) {
+            snprintf(gdir, sizeof gdir, "%s", game_path);
+            char *sl = strrchr(gdir, '/');
+            if (sl) *sl = 0;
+        } else {
+            snprintf(gdir, sizeof gdir, "%s", dest);
+        }
     } else {
-        snprintf(cmd, sizeof cmd, "%s", base); /* ZIP: user mounted/instructions w notes */
+        /* Pojedynczy plik exe/com/bat — katalog nadrzędny = C: */
+        snprintf(gdir, sizeof gdir, "%s", game_path);
+        char *sl = strrchr(gdir, '/');
+        if (sl) *sl = 0;
+        const char *base = strrchr(game_path, '/');
+        base = base ? base + 1 : game_path;
+        snprintf(cmd, sizeof cmd, "%s", base);
+        have_cmd = 1;
     }
+
+    /* ścieżka w DOS: separatory '\\' */
+    for (char *c = cmd; *c; c++)
+        if (*c == '/') *c = '\\';
 
     gz_buf b;
     gz_buf_init(&b);
@@ -438,8 +550,18 @@ static void gen_dosbox_cfg(const char *game_path, const char *game_name,
                     "[autoexec]\n");
     gz_buf_printf(&b, "mount c \"%s\"\n", gdir);
     gz_buf_puts(&b, "c:\n");
-    gz_buf_printf(&b, "%s\n", cmd);
-    gz_buf_puts(&b, "exit\n");
+    if (have_cmd) {
+        if (strchr(cmd, ' ')) gz_buf_printf(&b, "\"%s\"\n", cmd);
+        else gz_buf_printf(&b, "%s\n", cmd);
+        gz_buf_puts(&b, "exit\n");
+    } else if (need_unzip) {
+        /* okno zostaje otwarte z komunikatem zamiast zamykać się w milczeniu */
+        gz_buf_puts(&b, "echo Cannot extract this zip - install unzip, rescan.\n");
+        gz_buf_puts(&b, "pause\n");
+    } else {
+        gz_buf_puts(&b, "echo Game launcher not found in this folder.\n");
+        gz_buf_puts(&b, "pause\n");
+    }
     char *text = gz_buf_detach(&b);
     gz_write_file(out, text, strlen(text));
     free(text);
@@ -566,7 +688,19 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
         return 0;
     }
     if (!strcmp(b->id, "linux")) {
-        gz_strlist_push(argv, game_path);
+        /* katalog gry → launcher (ELF/<nazwa> albo <nazwa>.sh) */
+        char target[2048];
+        snprintf(target, sizeof target, "%s", game_path);
+        if (gz_is_dir(game_path)) {
+            if (gz_linux_launcher(game_path, target, sizeof target) != 0)
+                return -1;
+        }
+        /* szczerze: binarka innej architektury nie odpali się natywnie
+         * (arm64 vs x86-64) — komunikat zamiast cichego „wywala” */
+        unsigned short mach = 0;
+        if (gz_is_elf(target, &mach) && mach != 0xB7)
+            return -2;
+        gz_strlist_push(argv, target);
         return 0;
     }
     return -1;

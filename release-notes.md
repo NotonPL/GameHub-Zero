@@ -10,7 +10,7 @@ tekst w `LICENSE` w repozytorium).
 
 ## Pobranie
 
-**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.5 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
+**[⬇ Pobierz gamehub-zero_0.1.0_arm64.deb (arm64, ~0.65 MB)](https://github.com/NotonPL/GameHub-Zero/raw/v0.1.0/releases/gamehub-zero_0.1.0_arm64.deb)**
 
 Bezpośredni link do pliku (kopia w tagu `v0.1.0` — stabilny adres).
 Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tree/v0.1.0/releases)
@@ -18,7 +18,7 @@ Alternatywnie: katalog [`releases/`](https://github.com/NotonPL/GameHub-Zero/tre
 
 ```sh
 sha256sum gamehub-zero_0.1.0_arm64.deb
-# a483ed0d65d9b09965d2421475b1fd713473beb7255298dfbb06c88bd9d2d48a
+# d35d6fed86ac4f6b8a3f04e952b6dec6d279d9be6a6ffe3a1c7853a3cdb7855d
 ```
 
 ## Instalacja na Cardputer Zero
@@ -59,6 +59,35 @@ launcher — sam zeskanuje bibliotekę.
   kontrakt) i podmieniany, gdy jest większy od panelu; **pełny ekran
   z ramką** — UI skalowane nearest + ramka (640×360 przy ≥960 px).
 - **Q=Exit usunięte** — bind i pasek statusu (wyjście: Esc na Home).
+
+## Poprawki: gry DOS, gry z GOG, duplikaty [missing]
+
+- **gry DOS odpalają się**: katalog gry (np. `Games/DOS/MortalKombat/`)
+  był montowany jako **rodzic**, a DOSBox dostawał **nazwę katalogu**
+  jako komendę → „Illegal command” i natychmiastowe wyjście. Teraz
+  launcher (`exe/com/bat`) jest znajdowany **wewnątrz katalogu**
+  (nazwa katalogu > .bat > .exe > .com, pomijając `setup/unins/…`),
+  `mount c` wskazuje katalog gry, a ścieżki w autoexec używają `\`.
+  Pliki `.zip` gier DOS są **rozpakowywane** (`unzip`) do
+  `Config/dosbox/unpacked/<gra>/` i uruchamiane stamtąd; brak `unzip`
+  albo brak launchera = komunikat na ekranie DOSBox zamiast
+  milczącego zamknięcia.
+- **gry z GOG widoczne**: instalatory `setup_*.exe` i katalogi z plikami
+  Windows (PE) trafiają do biblioteki jako platforma **Windows**
+  (osobna kategoria na ekranie głównym). Start gry Windows = jawny
+  komunikat „brak backendu” (bez Wine/Box64 — uczciwie, bez zgadywania).
+  Katalogi gier **Linux** (ELF o nazwie katalogu albo `<nazwa>.sh`)
+  też są wykrywane; binarka x86-64 = komunikat o nieobsługiwanej
+  architekturze zamiast cichego błędu.
+- **koniec duplikatów `[missing]`**: po przenieniu gry (ta sama nazwa
+  i platforma, nowa ścieżka) stary wpis **podąża za plikiem**
+  (ulubione i notatki zachowane), a zbędne kopie [missing] są scalane —
+  All Games nie pokazuje tej gry dwa razy. Wykrywanie **śmieci**:
+  `cover.png` i inne pliki danych w katalogach platform **nie** trafiają
+  już do biblioteki (klasyfikacja pliku = rozszerzenie + zawartość,
+  nie sama ścieżka).
+- **testy: 273 OK / 0 FAIL** (fixtures PE/MZ/ELF, katalog DOS, zip,
+  scalanie przeniesień, odrzucanie śmieci).
 
 ## HDMI: gra na TV, czarne wyjście, stabilny obraz
 
