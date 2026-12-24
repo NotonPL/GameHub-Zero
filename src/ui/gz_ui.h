@@ -11,7 +11,7 @@
 #include "../core/gz_perf.h"
 #include "gz_render.h"
 
-#define GZ_VERSION "0.2.1"
+#define GZ_VERSION "0.2.2"
 
 typedef enum {
     SCR_HOME = 0,
@@ -111,6 +111,8 @@ typedef struct gz_app {
     char  status[160];
     int   status_ttl_s;
     int   confirm_migrate;      /* 1 = pierwszy Enter „Uporządkuj” za nami */
+    int   confirm_remove;       /* 1 = pierwszy Enter „Usuń wpis” za nami */
+    int   confirm_quit;         /* 1 = pierwszy Esc na Home (wyjście) za nami */
     int   splash_ttl_s;         /* splash: sekundy do auto-startu */
     int   folder_sel, folder_count; /* przeglądarka folderów */
     char  dialog_title[64];

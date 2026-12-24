@@ -191,7 +191,7 @@ static int find_dos_launcher_deep(const char *dir, int depth) {
 static int dir_game_kind(const char *dir, const char *dname) {
     if (is_container_name(dname)) return DK_NONE;
     char rel[1024];
-    if (find_dos_launcher_deep(dir, 3)) return DK_DOS;
+    if (find_dos_launcher_deep(dir, 4)) return DK_DOS;
 
     int has_pe = 0;
     DIR *dp = opendir(dir);
@@ -354,7 +354,7 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
                      * GOG: Gra/DOSBOX/setup.exe + Gra/DAGGER/ARENA2/GRA.EXE) —
                      * jednostką gry jest katalog WYŻEJ, tak jak
                      * w dir_game_kind dla Other/. */
-                    if (find_dos_launcher_deep(path, 3))
+                    if (find_dos_launcher_deep(path, 4))
                         has_game = 1;
                 }
                 if (has_game) {
@@ -406,10 +406,12 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
             if (st.st_size == 0) continue;
             const char *hint = platform_from_path(path);
             if (hint && !strcmp(hint, "dos")) {
-                /* pod /DOS/: exe to MZ bez PE; PE = narzędzie Windows
-                 * (win, żeby było widoczne), com/bat = DOS, zip po skanie */
+                /* pod /DOS/: exe to MZ bez PE; com/bat = DOS, zip po skanie.
+                 * Pliki PE (Windows) POMIJAMY — katalog DOS jest nadrzędny,
+                 * a setup.exe/dosbox.exe z gier DOS zaśmiecały bibliotekę
+                 * jako "gry Windows" (bug: „gry DOS wykrywane jako Windows"). */
                 if (gz_ends_with_ci(e->d_name, ".exe")) {
-                    add_file(out, path, gz_is_pe(path) ? "win" : "dos");
+                    if (!gz_is_pe(path)) add_file(out, path, "dos");
                     continue;
                 }
                 if (gz_ends_with_ci(e->d_name, ".com") ||

@@ -42,6 +42,7 @@ int gz_library_set_favorite(gz_library *lib, long id, int fav);
 int gz_library_assign(gz_library *lib, long id, const char *platform, const char *backend);
 int gz_library_rename(gz_library *lib, long id, const char *name);
 int gz_library_delete_missing(gz_library *lib);
+int gz_library_delete_id(gz_library *lib, long id);   /* usuń wpis gry z biblioteki */
 
 /* Statystyki do Home/System Info */
 typedef struct { int total; int favorites; int missing; long long last_scan; } gz_lib_stats;

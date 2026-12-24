@@ -324,9 +324,22 @@ static int is_tool_name(const char *name) {
 }
 
 static int looks_dos_file(const char *path, const char *name) {
-    if (gz_ends_with_ci(name, ".exe")) return gz_is_dos_mz(path);
+    if (gz_ends_with_ci(name, ".exe"))
+        /* narzędzia (setup/install/unins/dosbox…) pomijane także dla .exe —
+         * wcześniej dotyczyło to tylko .com/.bat i instalator DOS potrafił
+         * zostać wybrany jako „launcher" gry (np. przy starcie TES Arena) */
+        return gz_is_dos_mz(path) && !is_tool_name(name);
     if (gz_ends_with_ci(name, ".com") || gz_ends_with_ci(name, ".bat"))
         return !is_tool_name(name);
+    return 0;
+}
+
+/* Fallback: gdy katalog ma TYLKO pliki narzędzi (np. sam setup.exe) —
+ * lepiej uruchomić instalator niż „nie znaleziono launchera". */
+static int looks_dos_file_tool(const char *path, const char *name) {
+    if (gz_ends_with_ci(name, ".exe")) return gz_is_dos_mz(path);
+    if (gz_ends_with_ci(name, ".com") || gz_ends_with_ci(name, ".bat"))
+        return 1;
     return 0;
 }
 
@@ -368,6 +381,30 @@ int gz_dos_launcher(const char *dir, char *out, size_t outsz) {
         }
     }
     closedir(dp);
+    if (!found) {
+        /* druga passa: same narzędzia (setup.exe…) — lepsze to niż nic */
+        dp = opendir(dir);
+        if (!dp) return -1;
+        best_tier = 99;
+        while ((e = readdir(dp))) {
+            if (e->d_name[0] == '.') continue;
+            char p[2048];
+            snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+            struct stat st;
+            if (stat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            if (!looks_dos_file_tool(p, e->d_name)) continue;
+            int tier = 4;
+            if (gz_ends_with_ci(e->d_name, ".exe")) tier = 2;
+            if (gz_ends_with_ci(e->d_name, ".bat")) tier = 1;
+            if (!found || tier < best_tier ||
+                (tier == best_tier && gz_strcasecmp(e->d_name, best) < 0)) {
+                snprintf(best, sizeof best, "%s", e->d_name);
+                best_tier = tier;
+                found = 1;
+            }
+        }
+        closedir(dp);
+    }
     if (!found) return -1;
     snprintf(out, outsz, "%s", best);
     return 0;

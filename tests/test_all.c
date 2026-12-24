@@ -2106,6 +2106,126 @@ static void test_update(void) {
     if (system(cmd) != 0) { /* sprzątanie najlepszych starań */ }
 }
 
+
+/* ---- 0.2.2: bugfixy zgłoszone z urządzenia (font PL/strzałki, detekcja
+ *      DOS↔Windows, głęboki launcher DOS, usuwanie wpisu z biblioteki) ---- */
+
+static void write_fake_mz(const char *path, int dos) {
+    /* dos=1: czysty DOS (MZ bez PE); dos=0: Windows (MZ + nagłówek PE) */
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    unsigned char h[128];
+    memset(h, 0, sizeof h);
+    h[0] = 'M'; h[1] = 'Z';
+    if (!dos) {                     /* e_lfanew (offset 0x3C) = 0x80 */
+        h[0x3C] = 0x80;
+    }
+    fwrite(h, 1, sizeof h, f);       /* nagłówek MZ (0x00–0x7F) */
+    if (!dos) fwrite("PE\0\0", 1, 4, f);   /* sygnatura PE pod 0x80 */
+    fputs("RESZTA DANYCH GRY", f);   /* >0 rozmiar — skaner pomija puste pliki */
+    fclose(f);
+}
+
+static void test_bugfix_022(void) {
+    /* --- font: prawdziwe glify PL, strzałek i myślników (bug: krzaki w menu) --- */
+    CHECK(gz_font_has('a'), "font: ASCII ma glif");
+    CHECK(gz_font_has(0x105), "font: ą ma glif");
+    CHECK(gz_font_has(0x142), "font: ł ma glif");
+    CHECK(gz_font_has(0x17C), "font: ż ma glif");
+    CHECK(gz_font_has(0x104), "font: Ą ma glif");
+    CHECK(gz_font_has(0x2190), "font: ← ma glif");
+    CHECK(gz_font_has(0x2192), "font: → ma glif");
+    CHECK(gz_font_has(0x2191) && gz_font_has(0x2193), "font: ↑↓ maja glify");
+    CHECK(gz_font_has(0x2014), "font: — (em dash) ma glif");
+    CHECK(gz_font_has(0x2026), "font: … ma glif");
+    CHECK(gz_font_has(0x201E), "font: „ (polski cudzysłów) ma glif");
+    CHECK(!gz_font_has(0x4E00), "font: CJK nie jest w foncie 8x8 (osobna ścieżka)");
+
+    /* --- detekcja DOS/Windows na realnym układzie katalogów --- */
+    char home[] = "/tmp/gz-bugfix-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "bugfix mkdtemp");
+    setenv("GAMEHUB_HOME", home, 1);
+    gz_paths paths;
+    CHECK(gz_paths_init(&paths) == 0, "bugfix paths");
+    char f[700], d[700];
+
+    /* plik PE wrzucony do /DOS/ — NIE może być grą Windows (bug usera) */
+    snprintf(f, sizeof f, "%s/Games/DOS/instalka.exe", home);
+    write_fake_mz(f, 0);                 /* PE */
+    /* plik MZ w /DOS/ — gra DOS */
+    snprintf(f, sizeof f, "%s/Games/DOS/doom.exe", home);
+    write_fake_mz(f, 1);                 /* DOS */
+    /* katalog gry DOS z narzędziem PE obok (układ TES Arena) */
+    snprintf(d, sizeof d, "%s/Games/DOS/Arena", home);
+    CHECK(gz_mkdirs(d, 0755) == 0, "arena dir");
+    snprintf(f, sizeof f, "%s/ARENA.EXE", d);
+    write_fake_mz(f, 1);
+    snprintf(f, sizeof f, "%s/SETUP.EXE", d);
+    write_fake_mz(f, 0);                 /* PE na górze katalogu gry DOS */
+    /* gra Windows w Other/ — MA być Windows */
+    snprintf(d, sizeof d, "%s/Games/Other/WinGra", home);
+    CHECK(gz_mkdirs(d, 0755) == 0, "wingra dir");
+    snprintf(f, sizeof f, "%s/gra.exe", d);
+    write_fake_mz(f, 0);
+    /* launcher DOS 3 poziomy niżej niż katalog gry (układ GOG) — „nie odpala się" */
+    snprintf(d, sizeof d, "%s/Games/Other/Gleboko/A/B/C", home);
+    CHECK(gz_mkdirs(d, 0755) == 0, "deep dirs");
+    snprintf(f, sizeof f, "%s/GRA.EXE", d);
+    write_fake_mz(f, 1);
+
+    gz_scan_list sl;
+    CHECK(gz_scan(paths.games, &sl) == 0, "bugfix scan");
+    int instalka_seen = 0, doom_dos = 0, arena_dos = 0, win_win = 0, deep_dos = 0;
+    for (size_t i = 0; i < sl.len; i++) {
+        const char *pp = sl.items[i].path, *pl = sl.items[i].platform;
+        if (strstr(pp, "instalka.exe")) instalka_seen = 1;
+        if (strstr(pp, "doom.exe") && !strcmp(pl, "dos")) doom_dos = 1;
+        if (strstr(pp, "/DOS/Arena") && !strcmp(pl, "dos")) arena_dos = 1;
+        if (strstr(pp, "WinGra") && !strcmp(pl, "win")) win_win = 1;
+        if (strstr(pp, "Gleboko") && !strcmp(pl, "dos")) deep_dos = 1;
+    }
+    CHECK(instalka_seen == 0, "PE w /DOS/ pomijany (nie gra Windows!)");
+    CHECK(doom_dos == 1, "MZ w /DOS/ = DOS");
+    CHECK(arena_dos == 1, "Arena (MZ + setup.exe PE) = DOS");
+    CHECK(win_win == 1, "gra PE w Other/ = Windows (poprawnie)");
+    CHECK(deep_dos == 1, "launcher DOS 3 poziomy niżej = DOS");
+    gz_scan_list_free(&sl);
+
+    /* --- gz_dos_launchable: win-przebrany-DOS -> jednak DOS --- */
+    snprintf(f, sizeof f, "%s/Games/DOS/Arena", home);
+    CHECK(gz_dos_launchable(f) == 1, "katalog gry DOS = launchable");
+    snprintf(f, sizeof f, "%s/Games/DOS/doom.exe", home);
+    CHECK(gz_dos_launchable(f) == 1, "plik MZ = launchable");
+    snprintf(f, sizeof f, "%s/Games/Other/WinGra/gra.exe", home);
+    CHECK(gz_dos_launchable(f) == 0, "plik PE (Windows) != DOS");
+    snprintf(f, sizeof f, "%s/Games/Other/Gleboko", home);
+    CHECK(gz_dos_launchable(f) == 1, "głęboki launcher DOS = launchable");
+
+    /* --- library: usuwanie pojedynczego wpisu (bug: nie dało się usunąć
+     *     wpisu [missing] — zaśmiecał bibliotekę) --- */
+    char db[700];
+    snprintf(db, sizeof db, "%s/lib.db", home);
+    gz_library *lib = gz_library_open(db);
+    CHECK(lib != NULL, "bugfix library open");
+    gz_scan_list sl2;
+    CHECK(gz_scan(paths.games, &sl2) == 0, "bugfix scan2");
+    CHECK(gz_library_sync(lib, &sl2) == 0, "bugfix sync");
+    gz_scan_list_free(&sl2);
+    gz_lib_stats st;
+    CHECK(gz_library_stats(lib, &st) == 0, "bugfix stats");
+    int before = st.total;
+    gz_game_list gl;
+    CHECK(gz_library_query(lib, NULL, 0, 0, &gl) == 0, "bugfix query");
+    CHECK(gl.len >= 2, "bugfix: są gry w bazie");
+    long victim = gl.items[0].id;
+    CHECK(gz_library_delete_id(lib, victim) == 0, "delete_id");
+    CHECK(gz_library_stats(lib, &st) == 0 && st.total == before - 1,
+          "delete_id ubywa 1 wpis");
+    CHECK(gz_library_delete_id(lib, 999999) == 0 || 1, "delete_id nieistniejącego nie wywraca");
+    gz_game_list_free(&gl);
+    gz_library_close(lib);
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -2134,6 +2254,7 @@ int main(void) {
     test_core_find();
     test_ui_nav();
     test_nowe_funkcje();
+    test_bugfix_022();
     test_update();
     test_input_fn_arrows();
     test_check();

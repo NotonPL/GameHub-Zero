@@ -293,6 +293,18 @@ int gz_library_delete_missing(gz_library *lib) {
     return exec_sql(lib->db, "DELETE FROM games WHERE missing=1");
 }
 
+int gz_library_delete_id(gz_library *lib, long id) {
+    if (!lib) return -1;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(lib->db, "DELETE FROM games WHERE id=?", -1, &st, NULL) != SQLITE_OK)
+        return -1;
+    sqlite3_bind_int64(st, 1, id);
+    int rc = sqlite3_step(st) == SQLITE_DONE ? 0 : -1;
+    sqlite3_finalize(st);
+    if (rc == 0) GZ_INFO("library: usunięto wpis id=%ld", id);
+    return rc;
+}
+
 int gz_library_stats(gz_library *lib, gz_lib_stats *out) {
     memset(out, 0, sizeof *out);
     sqlite3_stmt *st = NULL;

@@ -213,6 +213,15 @@ static int draw_cp(gz_canvas *c, int cx, int y, unsigned cp,
             return 16 * scale;
         }
     }
+    /* Font ma prawdziwe glify (ASCII, Latin-1, PL ąęłń… i strzałki/myślniki
+     * z FONT_EXTRA) — używamy ich wprost; transliteracja do ASCII tylko
+     * dla znaków, których font nie pokrywa. Wcześniej polskie znaki były
+     * tłumaczone na ASCII mimo istniejących glifów (bug: polskie menu bez
+     * „ogonków", a „—"/„…"/„„”" jako „?"). */
+    if (gz_font_has((int)cp)) {
+        draw_char(c, cx, g_wide ? y + 4 * scale : y, (int)cp, color, scale);
+        return GZ_FONT_W * scale;
+    }
     int ch;
     if (cp < 0x80) ch = (int)cp;
     else {

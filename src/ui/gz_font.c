@@ -8,7 +8,8 @@
 
 /* Znaki spoza ASCII i Latin-1: polski alfabet (Latin Extended-A).
  * Rysowane ręcznie w stylu font8x8 — tylko pokrycie PL (reszta U+0100+
- * renderowana jako '?'). Kolejność: Ą Ć Ę Ł Ń Ś Ź Ż ą ć ę ł ń ś ź ż. */
+ * renderowana przez transliterację w gz_render.c). Kolejność: Ą Ć Ę Ł Ń Ś Ź Ż
+ * ą ć ę ł ń ś ź ż. */
 static const struct { unsigned cp; uint8_t g[8]; } FONT_PL[] = {
     { 0x104, { 0x18, 0x24, 0x42, 0x42, 0x7E, 0x42, 0x42, 0x18 } }, /* Ą */
     { 0x106, { 0x0C, 0x18, 0x3C, 0x66, 0x40, 0x40, 0x66, 0x3C } }, /* Ć */
@@ -28,13 +29,51 @@ static const struct { unsigned cp; uint8_t g[8]; } FONT_PL[] = {
     { 0x17C, { 0x18, 0x00, 0x7E, 0x0C, 0x18, 0x30, 0x7E, 0x00 } }, /* ż */
 };
 
-const uint8_t *gz_font_glyph(int ch) {
-    /* Latin-1 Supplement: U+00A0–U+00FF (ES/FR: é, è, ç, ñ, ü …) */
-    if (ch >= 0xA0 && ch <= 0xFF)
-        return (const uint8_t *)font8x8_ext_latin[ch - 0xA0];
-    /* Polskie znaki (ĄąĆćĘęŁłŃńŚśŹźŻż) */
+/* Znaki używane w UI, których nie ma w font8x8 — rysowane ręcznie w tym
+ * samym stylu (bit i = piksel x+i, LSB = lewy). Wcześniej te znaki
+ * lądowały w interfejsie jako krzaki/„?" (bug: polski UI bez ąęłń… oraz
+ * myślniki i strzałki w podpowiedziach na każdym ekranie). */
+static const struct { unsigned cp; uint8_t g[8]; } FONT_EXTRA[] = {
+    /* strzałki ← ↑ → ↓ ↔ (podpowiedzi klawiszy we wszystkich językach) */
+    { 0x2190, { 0x00, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x00, 0x00 } }, /* ← */
+    { 0x2191, { 0x08, 0x1C, 0x2A, 0x08, 0x08, 0x08, 0x00, 0x00 } }, /* ↑ */
+    { 0x2192, { 0x00, 0x20, 0x40, 0xFE, 0x40, 0x20, 0x00, 0x00 } }, /* → */
+    { 0x2193, { 0x00, 0x08, 0x08, 0x08, 0x2A, 0x1C, 0x08, 0x00 } }, /* ↓ */
+    { 0x2194, { 0x00, 0x22, 0x41, 0xFF, 0x41, 0x22, 0x00, 0x00 } }, /* ↔ */
+    /* myślniki i wielokropek — bardzo częste w tytułach/opisach */
+    { 0x2013, { 0x00, 0x00, 0x00, 0x3E, 0x00, 0x00, 0x00, 0x00 } }, /* – */
+    { 0x2014, { 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00 } }, /* — */
+    { 0x2026, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A, 0x00, 0x00 } }, /* … */
+    /* cudzysłów dolny „ (PL) — górne “ ” obsługuje translit do " */
+    { 0x201E, { 0x36, 0x24, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00 } }, /* „ */
+    /* kropka-listy */
+    { 0x2022, { 0x00, 0x00, 0x18, 0x3C, 0x3C, 0x18, 0x00, 0x00 } }, /* • */
+    /* ž/Ž (tłumaczenia) */
+    { 0x17E, { 0x14, 0x08, 0x7E, 0x0C, 0x18, 0x30, 0x7E, 0x00 } }, /* ž */
+    { 0x17D, { 0x14, 0x08, 0x7E, 0x18, 0x30, 0x60, 0x7E, 0x00 } }, /* Ž */
+};
+
+static const uint8_t *extra_glyph(int ch) {
     for (size_t i = 0; i < sizeof FONT_PL / sizeof FONT_PL[0]; i++)
         if ((int)FONT_PL[i].cp == ch) return FONT_PL[i].g;
-    if (ch < 0 || ch > 127) ch = '?';
-    return (const uint8_t *)font8x8_basic[ch];
+    for (size_t i = 0; i < sizeof FONT_EXTRA / sizeof FONT_EXTRA[0]; i++)
+        if ((int)FONT_EXTRA[i].cp == ch) return FONT_EXTRA[i].g;
+    return NULL;
+}
+
+bool gz_font_has(int ch) {
+    if (ch < 0) return false;
+    if (ch < 0x80) return true;                  /* ASCII: pełna tablica 128 */
+    if (ch >= 0xA0 && ch <= 0xFF) return true;   /* Latin-1 (es/fr/…) */
+    return extra_glyph(ch) != NULL;
+}
+
+const uint8_t *gz_font_glyph(int ch) {
+    if (ch >= 0 && ch < 0x80)
+        return (const uint8_t *)font8x8_basic[ch];
+    if (ch >= 0xA0 && ch <= 0xFF)
+        return (const uint8_t *)font8x8_ext_latin[ch - 0xA0];
+    const uint8_t *g = extra_glyph(ch);
+    if (g) return g;
+    return (const uint8_t *)font8x8_basic['?'];
 }

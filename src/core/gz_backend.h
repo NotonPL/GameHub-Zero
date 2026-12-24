@@ -50,6 +50,7 @@ int gz_backend_config_dir(const gz_backend *b, char *out, size_t outsz);
 int gz_backend_config_file(const gz_backend *b, char *out, size_t outsz);
 
 /* Wybór backendu: ręczny wybór (backend_override) > config default per platforma > NULL. */
+int gz_dos_launchable(const char *path);   /* plik MZ / katalog z launcherem DOS */
 const char *gz_backend_pick(const char *platform, const char *backend_override,
                             const gz_config *cfg);
 

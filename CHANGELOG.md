@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.2.2 — 2026-12-24
+
+### Fixed
+- **Polish (and Latin) diacritics, arrows and punctuation in the menu are
+  finally rendered with real glyphs** — the font had them, but the renderer
+  transliterated everything to ASCII, so the UI showed `Zazolc gesla` instead
+  of `Zażółć gęślą`, and `—`/`…`/`„` appeared as `?`. Arrows `←→↑↓↔`,
+  dashes, ellipsis and the Polish low quotation mark got proper 8×8 glyphs.
+- **DOS games no longer show up as Windows games**: `.exe` files with a PE
+  header placed in `~/Games/DOS/` (installers, tools) are skipped instead of
+  being added to the library as Windows games; DOS launcher detection now
+  searches four directory levels deep and skips installer files (`setup`,
+  `install`, `unins…`, `dosbox`) with a fallback when nothing else exists.
+- **DOS games marked as Windows now run**: if an entry's platform is `win`
+  but the file is an MZ executable or the folder contains a DOS launcher,
+  the game starts through DOSBox with a status note instead of the
+  "Wine/Box64 is not available" dialog (fixes e.g. The Elder Scrolls:
+  Arena not launching).
+- **System Info hardened** against device-specific crashes: `uname` result
+  checked, `/proc/cpuinfo` parsing fixed (was able to read past the buffer
+  on lines without a space after the colon) and now also recognizes ARM
+  `Hardware`/`Processor` lines, NULL guards around paths and perf cache.
+- Esc on the home screen no longer quits the launcher instantly — it asks
+  for a second Esc (status bar), matching the in-game exit pattern.
+- Emulator action cursor resets when entering the emulator info screen.
+
+### Added
+- **Remove a game entry from the library** (game details → *Remove from
+  library*, double Enter to confirm) — clears `[missing]` leftovers without
+  touching any game files. Available in EN/PL/ES/FR/ZH/JA.
+- `GZ_SIM_SIZE=640x360` environment variable for the simulator (tests the
+  HDMI-scaled UI layout).
+
 ## 0.2.1 — 2026-12-24
 
 ### Fixed
