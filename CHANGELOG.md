@@ -7,6 +7,9 @@
   longer fails with a dpkg file-overwrite conflict — the main package
   declares `Replaces`/`Conflicts` and takes the core files over cleanly,
   both with `apt install ./…` and plain `dpkg -i`.
+- README: the optional sha256-verified install command now uses
+  `--ignore-missing` — `SHA256SUMS` lists every file attached to the
+  release, so checking only the downloaded `.deb` needs that flag.
 
 ### Added
 - README (EN/PL): one-command installation typed directly on the Cardputer
@@ -17,6 +20,9 @@
 - Releases now also carry a version-independent `gamehub-zero_arm64.deb`
   asset, so the stable `releases/latest/download/…` links in the README
   never go stale.
+- CI no longer builds or attaches the obsolete separate
+  `gamehub-zero-cores` package (cores ship inside the main `.deb` since
+  0.2.0); `docs/emulators.md` updated accordingly.
 
 ## 0.2.0 — 2026-12-24
 

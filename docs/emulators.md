@@ -89,17 +89,17 @@ wygrywa, a RetroArch dostaje pełną ścieżkę przez `-L`:
 1. `~/Games/Config/retroarch/cores/` — katalog użytkownika
 2. `/usr/lib/aarch64-linux-gnu/libretro/` — pakiety apt `libretro-*`
 3. `/usr/lib/libretro/`, `/usr/local/lib/libretro/`
-4. `/usr/share/gamehub-zero/cores/` — pakiet **gamehub-zero-cores**
+4. `/usr/share/gamehub-zero/cores/` — główny pakiet **gamehub-zero**
+   (od 0.2.0 rdzenie są w środku; wcześniej osobny gamehub-zero-cores)
 5. zmienna środowiskowa `GAMEHUB_CORE_DIR` (nadpisuje wszystko)
 
-**Metoda A — pakiet gamehub-zero-cores (najłatwiejsza):** CI pobiera
-6 najpopularniejszych rdzeni z oficjalnego buildbot.libretro.com
-(nestopia, snes9x, gambatte, mgba, genesis_plus_gx, pcsx_rearmed) i
-dokleja `gamehub-zero-cores_0.1.0_arm64.deb` do release:
-
-```bash
-sudo apt install ./gamehub-zero-cores_0.1.0_arm64.deb
-```
+**Metoda A — główny pakiet gamehub-zero (najłatwiejsza):** od wersji
+0.2.0 `.deb` z release **zawiera 7 najpopularniejszych rdzeni**
+(nestopia, snes9x, snes9x2010, gambatte, mgba, genesis_plus_gx,
+pcsx_rearmed) w `/usr/share/gamehub-zero/cores/` — nie musisz nic
+instalować osobno. Osobny pakiet `gamehub-zero-cores` z wydania v0.1.0
+jest już niepotrzebny (CI nie buduje go ani nie dołącza do nowych wydań);
+w razie potrzeby można go zbudować ręcznie: `./scripts/make_cores_deb.sh`.
 
 **Metoda B — z internetu na urządzeniu (RetroArch Online Updater):**
 uruchom `retroarch` w terminalu → *Online Updater → Update Installed
