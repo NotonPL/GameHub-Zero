@@ -44,7 +44,7 @@ wget https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-ze
 ```sh
 wget https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb \
      https://github.com/NotonPL/GameHub-Zero/releases/latest/download/SHA256SUMS
-sha256sum -c SHA256SUMS && sudo apt install ./gamehub-zero_arm64.deb
+sha256sum -c --ignore-missing SHA256SUMS && sudo apt install ./gamehub-zero_arm64.deb
 ```
 
 </details>

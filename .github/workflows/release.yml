@@ -43,15 +43,15 @@ jobs:
           CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
           # kopia bez wersji w nazwie — stabilny link
           # releases/latest/download/gamehub-zero_arm64.deb z README
-          cp dist/gamehub-zero_*_arm64.deb dist/gamehub-zero_arm64.deb
-          cd dist && sha256sum *.deb > SHA256SUMS && cat SHA256SUMS
+          cp dist/gamehub-zero_[0-9]*_arm64.deb dist/gamehub-zero_arm64.deb
+          cd dist && sha256sum gamehub-zero_*.deb > SHA256SUMS && cat SHA256SUMS
 
       - name: Attach to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${{ github.event.release.tag_name }}" \
-             dist/gamehub-zero_*_arm64.deb dist/gamehub-zero_arm64.deb \
+             dist/gamehub-zero_[0-9]*_arm64.deb dist/gamehub-zero_arm64.deb \
              dist/SHA256SUMS --clobber
 
       - uses: actions/upload-artifact@v4
