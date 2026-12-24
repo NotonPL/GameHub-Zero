@@ -23,4 +23,14 @@ int gz_paths_init(gz_paths *p);
 /* Globalna instancja (moduły korzystają po init w main/testach). */
 const gz_paths *gz_paths_get(void);
 
+/* Katalog gry (per-game root, Fala 3): katalog → on sam; plik →
+ * dirname/nazwa-bez-rozszerzenia (NES/A.nes → NES/A). */
+int gz_game_dir(const char *game_path, char *out, size_t outsz);
+
+/* Aktywny katalog danych gry: nowy per-game (gdy niepusty) > legacy
+ * <Saves|States>/<platform>/<gra> (gdy niepusty) > nowy. kind: 0=zapisy,
+ * 1=stany. Kompat: zapisy sprzed migracji wygrywają, dopóki są używane. */
+int gz_game_data_dir(int kind, const char *game_path, const char *platform,
+                     const char *game_name, char *out, size_t outsz);
+
 #endif

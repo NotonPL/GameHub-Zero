@@ -8,6 +8,7 @@
 #include "../core/gz_bios.h"
 #include "../core/gz_i18n.h"
 #include "../core/gz_keybinds.h"
+#include "../core/gz_migrate.h"
 
 #include <linux/input.h>
 
@@ -19,6 +20,7 @@
 #include <unistd.h>
 #include <sys/utsname.h>
 #include <sys/statvfs.h>
+#include <sys/stat.h>
 
 /* ---------------- motyw (ciemny, monochromatyczny + akcent) ---------------- */
 static const uint16_t C_BG    = 0x10A2;   /* #101820 */
@@ -276,7 +278,7 @@ static const gz_game *detail_game(gz_app *a) {
     return NULL;
 }
 
-#define DETAIL_ROWS 7
+#define DETAIL_ROWS 8
 
 static void detail_action(gz_app *a, int row, int dir); /* fwd */
 static void draw_keybinds(gz_app *a); /* fwd */
@@ -344,6 +346,9 @@ static void draw_detail(gz_app *a) {
                 break;
             case 5:
                 snprintf(line, sizeof line, T("Backup saves", "Kopia zapisów"));
+                break;
+            case 6:
+                snprintf(line, sizeof line, T("Paths (Enter)", "Ścieżki (Enter)"));
                 break;
             default:
                 snprintf(line, sizeof line, T("Back", "Wstecz"));
@@ -425,15 +430,65 @@ static void detail_action(gz_app *a, int row, int dir) {
             a->need_redraw = 1;
             break;
         case 5: {
-            int n = gz_saves_backup(g->platform, g->name);
+            int n = gz_saves_backup(g->path, g->platform, g->name);
             gz_app_set_status(a, T("Backup: %d files", "Backup: %d plików"), n);
             break;
         }
         case 6:
+            a->screen = SCR_PATHS;
+            a->need_redraw = 1;
+            break;
+        case 7:
             a->screen = SCR_LIBRARY;
             a->need_redraw = 1;
             break;
     }
+}
+
+/* ---------------- PATHS (Fala 3: gdzie żyją pliki gry) ---------------- */
+
+static void draw_paths(gz_app *a) {
+    gz_canvas *c = a->canvas;
+    int sc = font_scale(a);
+    int rh = row_h(a);
+    const gz_game *g = detail_game(a);
+    draw_statusbar(a, T("Paths", "Ścieżki"), T("Esc=Back", "Esc=Wstecz"));
+    if (!g) {
+        gz_draw_text(c, 10, 30, T("Game not found.", "Nie znaleziono gry."), C_DIM, sc);
+        return;
+    }
+    char gdir[512], saves[640], states[640], cfg[640];
+    gz_game_dir(g->path, gdir, sizeof gdir);
+    gz_game_data_dir(0, g->path, g->platform, g->name, saves, sizeof saves);
+    gz_game_data_dir(1, g->path, g->platform, g->name, states, sizeof states);
+    snprintf(cfg, sizeof cfg, "%s/config", gdir);
+
+    int per_s = !strncmp(saves, gdir, strlen(gdir));
+    int per_t = !strncmp(states, gdir, strlen(gdir));
+    struct stat st;
+    int cfg_exists = stat(cfg, &st) == 0;
+
+    int y = GZ_FONT_H * sc + 6;
+    char line[400];
+    snprintf(line, sizeof line, T("File: %s", "Plik: %s"), g->path);
+    gz_draw_text_clip(c, 4, y, c->w - 8, line, C_DIM, sc); y += rh;
+    snprintf(line, sizeof line, T("Game folder: %s", "Katalog gry: %s"), gdir);
+    gz_draw_text_clip(c, 4, y, c->w - 8, line, C_FG, sc); y += rh;
+    /* marker PRZED ścieżką — przy długich ścieżkach nie ucieka za krawędź */
+    snprintf(line, sizeof line, T("Saves [%s]: %s", "Zapisy [%s]: %s"),
+             per_s ? T("new", "nowe") : T("legacy", "legacy"), saves);
+    gz_draw_text_clip(c, 4, y, c->w - 8, line, C_DIM, sc); y += rh;
+    snprintf(line, sizeof line, T("States [%s]: %s", "Stany [%s]: %s"),
+             per_t ? T("new", "nowe") : T("legacy", "legacy"), states);
+    gz_draw_text_clip(c, 4, y, c->w - 8, line, C_DIM, sc); y += rh;
+    snprintf(line, sizeof line, cfg_exists
+                 ? T("Config: %s", "Konfig: %s")
+                 : T("Config: %s (not yet)", "Konfig: %s (jeszcze nie)"), cfg);
+    gz_draw_text_clip(c, 4, y, c->w - 8, line, C_DIM, sc); y += rh;
+    gz_draw_text_clip(c, 4, y + 2, c->w - 8,
+                      T("Saves/States/Config live next to the game.",
+                        "Zapisy/Stany/Konfig żyją przy grze."),
+                      C_WARN, sc);
 }
 
 /* ---------------- SESSION (gra uruchomiona) ---------------- */
@@ -628,7 +683,7 @@ static void draw_display(gz_app *a) {
 
 /* ---------------- SETTINGS ---------------- */
 
-#define SET_ROWS 10
+#define SET_ROWS 11
 
 static void draw_settings(gz_app *a) {
     gz_canvas *c = a->canvas;
@@ -665,9 +720,16 @@ static void draw_settings(gz_app *a) {
     snprintf(rows[7], sizeof rows[7], T("Save config (Enter)", "Zapisz config (Enter)"));
     snprintf(rows[8], sizeof rows[8], T("System Info (Enter)", "Informacje systemowe (Enter)"));
     snprintf(rows[9], sizeof rows[9], T("Display (Enter)", "Wyświetlacz (Enter)"));
+    snprintf(rows[10], sizeof rows[10], T("Organize game files (Enter)",
+                                          "Uporządkuj pliki gier (Enter)"));
 
-    for (int i = 0; i < SET_ROWS; i++) {
-        int ry = y + i * rh;
+    /* przewijanie pod kursor (11 wierszy > wysokość ekranu) */
+    int avail = c->h - (GZ_FONT_H * sc + 6) - y;
+    int vis = rh > 0 ? avail / rh : 1;
+    if (vis < 1) vis = 1;
+    int first = a->set_sel < vis ? 0 : a->set_sel - vis + 1;
+    for (int i = first; i < SET_ROWS; i++) {
+        int ry = y + (i - first) * rh;
         if (ry + rh > c->h - (GZ_FONT_H * sc + 6)) break;
         if (i == a->set_sel) {
             gz_fill_rect(c, 0, ry, c->w, rh - 1, C_SEL);
@@ -780,6 +842,7 @@ void gz_app_draw(gz_app *a) {
         case SCR_SYSTEM: draw_system(a); break;
         case SCR_SESSION: draw_session(a); break;
         case SCR_KEYBINDS: draw_keybinds(a); break;
+        case SCR_PATHS: draw_paths(a); break;
     }
     if (g_dialog_open) draw_dialog(a);
     gz_display_present(&a->disp, a->canvas->px, a->canvas->w, a->canvas->h);
@@ -833,7 +896,7 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
             }
         }
     }
-    if (gz_saves_ensure(g->platform, g->name) != 0)
+    if (gz_saves_ensure(g->path, g->platform, g->name) != 0)
         GZ_WARN("launch: nie udało się utworzyć katalogów zapisów");
 
     gz_strlist argv;
@@ -1148,6 +1211,7 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
             if (act == GZ_ACT_UP && a->disp_sel > 0) a->disp_sel--;
             else if (act == GZ_ACT_DOWN && a->disp_sel < DISP_ROWS - 1) a->disp_sel++;
             else if (act == GZ_ACT_BACK) {
+                a->confirm_migrate = 0;
                 gz_config_save(&a->cfg);
                 a->screen = SCR_HOME;
                 a->need_redraw = 1;
@@ -1224,6 +1288,7 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                 a->need_redraw = 1;
             } else if (act == GZ_ACT_ENTER || act == GZ_ACT_LEFT || act == GZ_ACT_RIGHT) {
                 int dir = act == GZ_ACT_LEFT ? -1 : 1;
+                if (a->set_sel != 10) a->confirm_migrate = 0;
                 switch (a->set_sel) {
                     case 0: {
                         int v = !gz_config_int(&a->cfg, "scan_on_start", 1);
@@ -1279,6 +1344,29 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                         a->disp_sel = 0;
                         a->screen = SCR_DISPLAY;
                         break;
+                    case 10:
+                        /* migracja per-gra: najpierw potwierdzenie (TTL
+                         * statusu), potem backup → ruch → manifest → rescan */
+                        if (!a->confirm_migrate || a->status_ttl_s <= 0) {
+                            a->confirm_migrate = 1;
+                            gz_app_set_status(a, T("Enter again: backup, then organize",
+                                                   "Jeszcze raz Enter: kopia, potem porządkowanie"));
+                        } else {
+                            a->confirm_migrate = 0;
+                            gz_migrate_result mr;
+                            if (gz_migrate_organize(&mr) == 0) {
+                                gz_app_set_status(a,
+                                    T("Organized: %d moved, %d dirs (backup OK)",
+                                      "Uporządkowano: %d pl., %d kat. (kopia OK)"),
+                                    mr.moved, mr.dirs_made);
+                                gz_app_rescan(a);
+                            } else {
+                                gz_app_set_status(a,
+                                    T("Organize failed (backup error)",
+                                      "Błąd porządkowania (kopia)"));
+                            }
+                        }
+                        break;
                 }
                 a->need_redraw = 1;
             }
@@ -1300,6 +1388,13 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                 const gz_game *g = detail_game(a);
                 if (g && gz_keybinds_set(g->path, GZ_KB_BUTTONS[a->kb_sel], NULL) == 0)
                     gz_app_set_status(a, T("Default restored", "Przywrócono domyślny"));
+            }
+            break;
+
+        case SCR_PATHS:
+            if (act == GZ_ACT_BACK) {
+                a->screen = SCR_DETAIL;
+                a->need_redraw = 1;
             }
             break;
 

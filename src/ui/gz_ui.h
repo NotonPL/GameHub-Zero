@@ -22,7 +22,8 @@ typedef enum {
     SCR_SETTINGS,
     SCR_SYSTEM,
     SCR_SESSION,
-    SCR_KEYBINDS
+    SCR_KEYBINDS,
+    SCR_PATHS
 } gz_screen;
 
 typedef struct gz_app {
@@ -72,6 +73,7 @@ typedef struct gz_app {
     /* status / dialog */
     char  status[160];
     int   status_ttl_s;
+    int   confirm_migrate;      /* 1 = pierwszy Enter „Uporządkuj” za nami */
     char  dialog_title[64];
     char  dialog_text[256];
 

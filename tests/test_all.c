@@ -10,6 +10,7 @@
 #include "../src/core/gz_backend.h"
 #include "../src/core/gz_display.h"
 #include "../src/core/gz_keybinds.h"
+#include "../src/core/gz_migrate.h"
 #include "../src/core/gz_input.h"
 #include "../src/core/gz_runner.h"
 #include "../src/core/gz_watch.h"
@@ -237,14 +238,17 @@ static void test_scanner(void) {
     CHECK(!strcmp(gz_platform_display_name("snes"), "SNES"), "display name (skrócona)");
 
     /* Wave 2: C64/ZX/AtariST (katalogi) + a2600 (rozszerzenie wszędzie) */
-    char cmd2[900];
+    char cmd2[1200];
     snprintf(cmd2, sizeof cmd2,
              "mkdir -p '%s/Games/C64' '%s/Games/ZX' '%s/Games/AtariST' "
+             "'%s/Games/ZX/saves' '%s/Games/Saves/zx' "
              "&& printf DISK > '%s/Games/C64/Party.d64' "
              "&& printf SNAP > '%s/Games/ZX/Manic.z80' "
              "&& printf ADISK > '%s/Games/AtariST/StosGame.st' "
-             "&& printf ROM > '%s/Games/Other/Adventure.a26'",
-             home, home, home, home, home, home, home, home);
+             "&& printf ROM > '%s/Games/Other/Adventure.a26' "
+             "&& printf EVIL > '%s/Games/ZX/saves/hidden.dsk' "
+             "&& printf EVIL > '%s/Games/Saves/zx/global.dsk'",
+             home, home, home, home, home, home, home, home, home, home, home, home);
     CHECK(system(cmd2) == 0, "fixture2 created");
     gz_scan_list sl2;
     CHECK(gz_scan(games, &sl2) == 0, "scan2 ok");
@@ -1276,6 +1280,112 @@ static void test_font(void) {
     CHECK(g != NULL && memcmp(g, gz_font_glyph('?'), 8) == 0, "font: CJK znak poza zakresem → '?'");
 }
 
+/* ---------- Fala 3: ścieżki per-gra ---------- */
+static void test_paths(void) {
+    char home[] = "/tmp/gz-paths-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "mkdtemp");
+    setenv("GAMEHUB_HOME", home, 1);
+    gz_paths paths;
+    CHECK(gz_paths_init(&paths) == 0, "paths init");
+
+    char f[400], exp[500];
+    snprintf(f, sizeof f, "%s/Games/Nintendo/NES/A.nes", home);
+    CHECK(system("mkdir -p /tmp/x") == 0 || 1, "noop");
+    {
+        char cmd[500];
+        snprintf(cmd, sizeof cmd, "mkdir -p '%s/Games/Nintendo/NES' && printf ROM > '%s'",
+                 home, f);
+        CHECK(system(cmd) == 0, "fixture A.nes");
+    }
+    char gd[512];
+    CHECK(gz_game_dir(f, gd, sizeof gd) == 0, "game_dir file");
+    snprintf(exp, sizeof exp, "%s/Games/Nintendo/NES/A", home);
+    CHECK(!strcmp(gd, exp), "file → dirname/stem");
+
+    char d[400];
+    snprintf(d, sizeof d, "%s/Games/Nintendo/NES", home);
+    CHECK(gz_game_dir(d, gd, sizeof gd) == 0 && !strcmp(gd, d), "dir → itself");
+
+    /* brak czegokolwiek → nowy per-game */
+    char dd[640];
+    CHECK(gz_game_data_dir(0, f, "nes", "A", dd, sizeof dd) == 0, "data ok");
+    snprintf(exp, sizeof exp, "%s/Games/Nintendo/NES/A/saves", home);
+    CHECK(!strcmp(dd, exp), "default per-game saves");
+
+    /* legacy niepusty wygrywa */
+    char leg[500];
+    snprintf(leg, sizeof leg, "%s/Games/Saves/nes/A", home);
+    {
+        char cmd[600];
+        snprintf(cmd, sizeof cmd, "mkdir -p '%s' && printf S > '%s/x.srm'", leg, leg);
+        CHECK(system(cmd) == 0, "legacy fixture");
+    }
+    CHECK(gz_game_data_dir(0, f, "nes", "A", dd, sizeof dd) == 0, "data ok2");
+    CHECK(!strcmp(dd, leg), "legacy non-empty wins");
+
+    /* legacy pusty → nowy */
+    {
+        char cmd[600];
+        snprintf(cmd, sizeof cmd, "rm -f '%s/x.srm'", leg);
+        CHECK(system(cmd) == 0, "legacy emptied");
+    }
+    CHECK(gz_game_data_dir(0, f, "nes", "A", dd, sizeof dd) == 0, "data ok3");
+    CHECK(!strcmp(dd, exp), "empty legacy → new");
+    unsetenv("GAMEHUB_HOME");
+}
+
+/* ---------- Fala 3: migracja per-gra ---------- */
+static void test_migrate(void) {
+    char home[] = "/tmp/gz-mig-XXXXXX";
+    CHECK(mkdtemp(home) != NULL, "mkdtemp");
+    setenv("GAMEHUB_HOME", home, 1);
+    gz_paths paths;
+    CHECK(gz_paths_init(&paths) == 0, "paths init");
+
+    char cmd[700];
+    snprintf(cmd, sizeof cmd,
+             "mkdir -p '%s/Games/Nintendo/NES' '%s/Games/DOS/MK' "
+             "&& printf ROM > '%s/Games/Nintendo/NES/B.nes' "
+             "&& printf 'MZ' > '%s/Games/DOS/MK/MK.EXE'",
+             home, home, home, home);
+    CHECK(system(cmd) == 0, "migrate fixture");
+
+    gz_migrate_result mr;
+    CHECK(gz_migrate_organize(&mr) == 0, "migrate ok");
+    CHECK(mr.moved == 1, "1 file moved");
+    CHECK(mr.dirs_made >= 3, "data dirs made");
+
+    char t[500];
+    snprintf(t, sizeof t, "%s/Games/Nintendo/NES/B/B.nes", home);
+    CHECK(gz_file_exists(t), "file in own folder");
+    snprintf(t, sizeof t, "%s/Games/Nintendo/NES/B/saves", home);
+    CHECK(gz_file_exists(t), "per-game saves dir");
+    snprintf(t, sizeof t, "%s/Games/DOS/MK/saves", home);
+    CHECK(gz_file_exists(t), "dir game gets saves");
+    CHECK(mr.backup[0] && gz_file_exists(mr.backup), "tar backup exists");
+    CHECK(mr.manifest[0] && gz_file_exists(mr.manifest), "manifest exists");
+
+    /* idempotentność: drugie wywołanie nic nie rusza */
+    gz_migrate_result mr2;
+    CHECK(gz_migrate_organize(&mr2) == 0, "migrate again ok");
+    CHECK(mr2.moved == 0, "second run moves nothing");
+    CHECK(mr2.skipped >= 1, "second run skips");
+
+    /* keybindy per-gra po migracji: plik <gamedir>/config/keybinds.json */
+    snprintf(t, sizeof t, "%s/Games/Nintendo/NES/B/B.nes", home);
+    CHECK(gz_keybinds_set(t, "a", "k") == 0, "per-game kb set");
+    char kb[640];
+    snprintf(kb, sizeof kb, "%s/Games/Nintendo/NES/B/config/keybinds.json", home);
+    CHECK(gz_file_exists(kb), "per-game keybinds file");
+    char val[64];
+    CHECK(gz_keybinds_get(t, "a", val, sizeof val) == 0 && !strcmp(val, "k"),
+          "per-game kb get");
+    /* czyszczenie per-game */
+    CHECK(gz_keybinds_set(t, "a", NULL) == 0, "per-game kb clear");
+    CHECK(gz_keybinds_get(t, "a", val, sizeof val) != 0, "per-game kb cleared");
+    unsetenv("GAMEHUB_HOME");
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -1287,6 +1397,8 @@ int main(void) {
     test_library();
     test_library_dedupe();
     test_config();
+    test_paths();
+    test_migrate();
     test_display();
     test_input();
     test_render();

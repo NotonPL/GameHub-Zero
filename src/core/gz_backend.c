@@ -377,10 +377,12 @@ static void gen_retroarch_cfg(const gz_config *cfg, const char *platform,
     snprintf(out, outsz, "%s/append.cfg", dir);
 
     char saves[768], states[768];
-    snprintf(saves, sizeof saves, "%s/%s/%s", p->saves, platform ? platform : "other",
-             game_name ? game_name : "game");
-    snprintf(states, sizeof states, "%s/%s/%s", p->states, platform ? platform : "other",
-             game_name ? game_name : "game");
+    if (gz_game_data_dir(0, game_path, platform, game_name, saves, sizeof saves) != 0)
+        snprintf(saves, sizeof saves, "%s/%s/%s", p->saves,
+                 platform ? platform : "other", game_name ? game_name : "game");
+    if (gz_game_data_dir(1, game_path, platform, game_name, states, sizeof states) != 0)
+        snprintf(states, sizeof states, "%s/%s/%s", p->states,
+                 platform ? platform : "other", game_name ? game_name : "game");
     gz_mkdirs(saves, 0755);
     gz_mkdirs(states, 0755);
 

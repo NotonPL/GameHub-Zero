@@ -10,26 +10,14 @@
 #include <sys/stat.h>
 #include <time.h>
 
-static void safe_component(const char *in, char *out, size_t outsz) {
-    size_t j = 0;
-    for (const char *c = in ? in : "game"; *c && j < outsz - 1; c++) {
-        char ch = *c;
-        if (ch == '/' || ch == '\\') ch = '_';
-        out[j++] = ch;
-    }
-    out[j] = 0;
-}
-
-int gz_saves_ensure(const char *platform, const char *game_name) {
-    const gz_paths *p = gz_paths_get();
-    if (!p) return -1;
-    char plat[64], gm[256];
-    safe_component(platform ? platform : "other", plat, sizeof plat);
-    safe_component(game_name ? game_name : "game", gm, sizeof gm);
+int gz_saves_ensure(const char *game_path, const char *platform,
+                    const char *game_name) {
     char dir[1024];
-    snprintf(dir, sizeof dir, "%s/%s/%s", p->saves, plat, gm);
+    if (gz_game_data_dir(0, game_path, platform, game_name, dir, sizeof dir) != 0)
+        return -1;
     if (gz_mkdirs(dir, 0755) != 0) return -1;
-    snprintf(dir, sizeof dir, "%s/%s/%s", p->states, plat, gm);
+    if (gz_game_data_dir(1, game_path, platform, game_name, dir, sizeof dir) != 0)
+        return -1;
     if (gz_mkdirs(dir, 0755) != 0) return -1;
     return 0;
 }
@@ -48,14 +36,11 @@ static int copy_file(const char *src, const char *dst) {
     return rc;
 }
 
-static int for_each_save(const char *platform, const char *game_name,
-                         int backup) {
-    const gz_paths *p = gz_paths_get();
-    if (!p) return -1;
-    char plat[64], gm[256], dir[1024];
-    safe_component(platform ? platform : "other", plat, sizeof plat);
-    safe_component(game_name ? game_name : "game", gm, sizeof gm);
-    snprintf(dir, sizeof dir, "%s/%s/%s", p->saves, plat, gm);
+static int for_each_save(const char *game_path, const char *platform,
+                         const char *game_name, int backup) {
+    char dir[1024];
+    if (gz_game_data_dir(0, game_path, platform, game_name, dir, sizeof dir) != 0)
+        return -1;
     DIR *d = opendir(dir);
     if (!d) return 0;
     int n = 0;
@@ -80,22 +65,20 @@ static int for_each_save(const char *platform, const char *game_name,
     return n;
 }
 
-int gz_saves_backup(const char *platform, const char *game_name) {
-    int n = for_each_save(platform, game_name, 1);
+int gz_saves_backup(const char *game_path, const char *platform,
+                    const char *game_name) {
+    int n = for_each_save(game_path, platform, game_name, 1);
     GZ_INFO("saves: backup %d plików (%s/%s)", n,
             platform ? platform : "?", game_name ? game_name : "?");
     return n;
 }
 
-int gz_saves_delete(const char *platform, const char *game_name) {
-    int n = for_each_save(platform, game_name, 0);
+int gz_saves_delete(const char *game_path, const char *platform,
+                    const char *game_name) {
+    int n = for_each_save(game_path, platform, game_name, 0);
     /* stany */
-    const gz_paths *p = gz_paths_get();
-    if (p) {
-        char plat[64], gm[256], dir[1024];
-        safe_component(platform ? platform : "other", plat, sizeof plat);
-        safe_component(game_name ? game_name : "game", gm, sizeof gm);
-        snprintf(dir, sizeof dir, "%s/%s/%s", p->states, plat, gm);
+    char dir[1024];
+    if (gz_game_data_dir(1, game_path, platform, game_name, dir, sizeof dir) == 0) {
         DIR *d = opendir(dir);
         if (d) {
             struct dirent *e;
@@ -113,14 +96,11 @@ int gz_saves_delete(const char *platform, const char *game_name) {
     return n;
 }
 
-int gz_saves_list(const char *platform, const char *game_name,
-                  char out[][512], int max) {
-    const gz_paths *p = gz_paths_get();
-    if (!p) return 0;
-    char plat[64], gm[256], dir[1024];
-    safe_component(platform ? platform : "other", plat, sizeof plat);
-    safe_component(game_name ? game_name : "game", gm, sizeof gm);
-    snprintf(dir, sizeof dir, "%s/%s/%s", p->saves, plat, gm);
+int gz_saves_list(const char *game_path, const char *platform,
+                  const char *game_name, char out[][512], int max) {
+    char dir[1024];
+    if (gz_game_data_dir(0, game_path, platform, game_name, dir, sizeof dir) != 0)
+        return 0;
     DIR *d = opendir(dir);
     if (!d) return 0;
     int n = 0;

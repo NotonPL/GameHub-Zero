@@ -287,6 +287,13 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
         }
 
         if (S_ISDIR(st.st_mode)) {
+            /* katalogi danych (per-gra po migracji i globalne): nigdy
+             * nie są grami — .dsk w Saves/ to zapis, nie gra ZX */
+            if (gz_strcasecmp(e->d_name, "saves") == 0 ||
+                gz_strcasecmp(e->d_name, "states") == 0 ||
+                gz_strcasecmp(e->d_name, "config") == 0) {
+                continue;
+            }
             const char *plat = platform_from_path(path);
             /* Podkatalog platformy (np. .../NES) — schodzimy głębiej bez tworzenia gry */
             int is_platform_dir = plat && depth == 0;

@@ -5,6 +5,7 @@
 #include "gz_log.h"
 
 #include <linux/input.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,33 @@ static void kb_path(char *out, size_t n) {
     snprintf(out, n, "%s/keybinds.json", p ? p->config : ".");
 }
 
+/* Plik keybindów gry: po migracji (Fala 3) <gamedir>/config/keybinds.json,
+ * inaczej globalny Config/keybinds.json (klucz = ścieżka gry). */
+static void kb_path_for(const char *game_path, char *out, size_t n) {
+    char gdir[512], per[640];
+    struct stat st;
+    if (game_path && gz_game_dir(game_path, gdir, sizeof gdir) == 0) {
+        snprintf(per, sizeof per, "%s/config", gdir);
+        if (stat(per, &st) == 0 && S_ISDIR(st.st_mode)) {
+            snprintf(out, n, "%s/keybinds.json", per);
+            return;
+        }
+    }
+    kb_path(out, n);
+}
+
+/* Czy plik per-game jest aktywny (== czy gra jest po migracji)? */
+static int kb_is_per_game(const char *game_path) {
+    char gdir[512], per[640], global[640], for_[640];
+    struct stat st;
+    if (!game_path || gz_game_dir(game_path, gdir, sizeof gdir) != 0) return 0;
+    snprintf(per, sizeof per, "%s/config", gdir);
+    if (stat(per, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
+    kb_path(global, sizeof global);
+    kb_path_for(game_path, for_, sizeof for_);
+    return strcmp(for_, global) != 0;
+}
+
 static gz_json *kb_load(const char *path) {
     char *text = NULL;
     if (gz_read_file(path, &text, NULL) != 0) return gz_json_new_obj();
@@ -52,9 +80,9 @@ static gz_json *kb_load(const char *path) {
 int gz_keybinds_get(const char *game_path, const char *btn, char *out, size_t n) {
     if (!game_path || !btn || !out || !n) return -1;
     char path[768];
-    kb_path(path, sizeof path);
+    kb_path_for(game_path, path, sizeof path);
     gz_json *root = kb_load(path);
-    gz_json *g = gz_json_get(root, game_path);
+    gz_json *g = kb_is_per_game(game_path) ? root : gz_json_get(root, game_path);
     gz_json *v = g ? gz_json_get(g, btn) : NULL;
     const char *s = v ? gz_json_str(v, NULL) : NULL;
     int rc = -1;
@@ -69,17 +97,41 @@ int gz_keybinds_get(const char *game_path, const char *btn, char *out, size_t n)
 int gz_keybinds_set(const char *game_path, const char *btn, const char *ra_key) {
     if (!game_path || !game_path[0] || !btn) return -1;
     char path[768];
-    kb_path(path, sizeof path);
+    int per = kb_is_per_game(game_path);
+    kb_path_for(game_path, path, sizeof path);
     gz_json *root = kb_load(path);
-    gz_json *g = gz_json_get(root, game_path);
+    gz_json *g = per ? root : gz_json_get(root, game_path);
     if (!g || g->type != GZ_JSON_OBJ) {
-        g = gz_json_new_obj();
-        gz_json_obj_set(root, game_path, g);
+        if (per) {
+            /* plik per-game: schema = {btn: klawisz} na korzeniu */
+            gz_json_free(root);
+            root = gz_json_new_obj();
+            g = root;
+        } else {
+            g = gz_json_new_obj();
+            gz_json_obj_set(root, game_path, g);
+        }
     }
     if (ra_key && ra_key[0]) {
         gz_json_obj_set(g, btn, gz_json_new_str(ra_key));
+    } else if (per) {
+        /* plik per-game: przebudowa BEZ klucza btn */
+        gz_json *nr = gz_json_new_obj();
+        int rn = (int)gz_json_len(root);
+        for (int i = 0; i < rn; i++) {
+            const char *k = gz_json_key_at(root, (size_t)i);
+            if (k && strcmp(k, btn)) {
+                char *t = gz_json_stringify(gz_json_at(root, (size_t)i), 0);
+                char e2[64];
+                gz_json *cp = t ? gz_json_parse(t, strlen(t), e2, sizeof e2) : NULL;
+                free(t);
+                if (cp) gz_json_obj_set(nr, k, cp);
+            }
+        }
+        gz_json_free(root);
+        root = nr;
     } else {
-        /* usuń nadpisanie; pusty obiekt gry → usuń wpis gry */
+        /* usuń nadpisanie; pusty obiekt gry → usuń wpis gry (globalny) */
         gz_json *ng = gz_json_new_obj();
         int n = (int)gz_json_len(g);
         for (int i = 0; i < n; i++) {
