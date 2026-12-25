@@ -88,6 +88,29 @@ curl -fsSL https://github.com/NotonPL/GameHub-Zero/releases/latest/download/game
 
 This is the only network feature in the app and it never runs on its own.
 
+## Uninstalling
+
+```sh
+sudo gamehub-zero --uninstall          # remove the app (dpkg -r); config and library stay
+sudo gamehub-zero --uninstall-purge    # clean removal: app + its config, library db and logs
+```
+
+Both commands ask for confirmation (add `--yes` to skip it). **Your games,
+saves, states and BIOS files are never touched** — clean removal deletes only
+the launcher's own files (`~/.local/share/gamehub-zero/`,
+`~/Games/Config/config.json`, `keybinds.json`, `keymap.json`, `dosbox/`,
+`retroarch/append.cfg`). To preview the plan without removing anything, run
+with the `GAMEHUB_UNINSTALL_DRYRUN=1` environment variable.
+
+Installed a version older than 0.2.4 without these commands? Remove the
+package directly, or use the emergency script from this repository:
+
+```sh
+sudo dpkg -r gamehub-zero                                   # remove the app
+curl -fsSL https://raw.githubusercontent.com/NotonPL/GameHub-Zero/main/scripts/uninstall.sh -o /tmp/gz-uninstall.sh
+sh /tmp/gz-uninstall.sh --purge                             # clean removal, works from any version
+```
+
 ## Screenshots
 
 | Home | Library | Game details |

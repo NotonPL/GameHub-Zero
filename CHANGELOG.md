@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.4 — 2026-12-24
+
+### Added
+- **Uninstall commands**: `sudo gamehub-zero --uninstall` removes the app
+  (dpkg -r) keeping config and library; `sudo gamehub-zero --uninstall-purge`
+  additionally removes the launcher's own data (config, library database,
+  logs). Both ask for confirmation (`--yes` skips it), support
+  `GAMEHUB_UNINSTALL_DRYRUN=1` to preview the plan, and are hard-restricted to
+  the launcher's own files — games, saves, states and BIOS are never touched.
+  Emergency `scripts/uninstall.sh` works from any installed version.
+
 ## 0.2.3 — 2026-12-24
 
 ### Fixed

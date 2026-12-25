@@ -9,6 +9,7 @@
 #include "core/gz_i18n.h"
 #include "core/gz_paths.h"
 #include "core/gz_update.h"
+#include "core/gz_uninstall.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -34,6 +35,10 @@ static void usage(const char *argv0) {
            "                plus launcher CPU/RSS (power/CPU budget measurement)\n"
            "  --update      update the app to the latest GitHub release (needs sudo)\n"
            "  --update-check  only check whether a newer release exists\n"
+           "  --uninstall   remove the application (dpkg -r, needs sudo); data stays\n"
+           "  --uninstall-purge  clean removal: app + its config, library db and logs\n"
+           "                (your GAMES, saves, states and BIOS are never touched)\n"
+           "  --yes         do not ask for confirmation (with --uninstall[-purge])\n"
            "  -v, --version show version\n"
            "  -h, --help    show this help\n"
            "Language: English is the default (Settings -> Language -> Polski).\n",
@@ -301,7 +306,7 @@ static int run_bench(void) {
 }
 
 int main(int argc, char **argv) {
-    int sim = 0, no_scan = 0, check = 0, bench = 0, upd = 0;
+    int sim = 0, no_scan = 0, check = 0, bench = 0, upd = 0, uninst = 0, yes = 0;
     const char *sim_dir = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -318,6 +323,13 @@ int main(int argc, char **argv) {
             upd = 1;
         } else if (!strcmp(argv[i], "--update-check")) {
             upd = 2;
+        } else if (!strcmp(argv[i], "--uninstall")) {
+            uninst = 1;
+        } else if (!strcmp(argv[i], "--uninstall-purge") ||
+                   (!strcmp(argv[i], "--purge") && uninst == 1)) {
+            uninst = 2;
+        } else if (!strcmp(argv[i], "--yes") || !strcmp(argv[i], "-y")) {
+            yes = 1;
         } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {
             printf("gamehub-zero %s\n", GZ_VERSION);
             return 0;
@@ -336,6 +348,12 @@ int main(int argc, char **argv) {
     if (check) return run_check();
     if (bench) return run_bench();
     if (upd) return gz_update_run(upd == 2 ? 1 : 0) < 0 ? 1 : 0;
+    if (uninst) {
+        /* ścieżki potrzebne do listy danych; init może się nie udać na
+         * egzotycznym systemie — wtedy i tak spróbujemy dpkg -r */
+        gz_paths_init(NULL);
+        return gz_uninstall_run(uninst == 2, yes) < 0 ? 1 : 0;
+    }
 
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
