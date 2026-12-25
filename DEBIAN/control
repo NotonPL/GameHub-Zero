@@ -1,5 +1,5 @@
 Package: gamehub-zero
-Version: 0.2.4
+Version: 0.2.5
 Section: APPLaunch
 Priority: optional
 Architecture: arm64

@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #define GZ_UPDATE_API \
     "https://api.github.com/repos/NotonPL/GameHub-Zero/releases/latest"
@@ -103,13 +104,80 @@ static int run_argv(char *const argv[]) {
     return (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : -1;
 }
 
-/* pobierz url → out (curl, fallback wget) */
+/* jak run_argv, ale zwraca kod wyjścia procesu (127 = nie znaleziono) */
+static int run_argv_rc(char *const argv[]) {
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    int st = 0;
+    if (waitpid(pid, &st, 0) < 0) return -1;
+    if (!WIFEXITED(st)) return -1;
+    return WEXITSTATUS(st);
+}
+
+/* ostatnia przyczyna błędu sieci (do komunikatów) */
+int gz_update_net_rc = 0;      /* kod curl; 127 = brak narzędzia */
+int gz_update_net_tool = 0;    /* 0 = brak curl i wget, 1 = curl, 2 = wget */
+
+/* pobierz url → out (curl, fallback wget); sukces = 0 */
 static int fetch_url(const char *url, const char *out) {
     char *curlv[] = { "curl", "-fsSL", "--connect-timeout", "15",
                       "--max-time", "600", "-o", (char *)out, (char *)url, NULL };
-    if (run_argv(curlv) == 0) return 0;
+    int rc = run_argv_rc(curlv);
+    gz_update_net_tool = (rc == 127) ? 0 : 1;
+    if (rc == 0) { gz_update_net_rc = 0; return 0; }
+    gz_update_net_rc = rc;
+
     char *wgetv[] = { "wget", "-q", "-T", "15", "-O", (char *)out, (char *)url, NULL };
-    return run_argv(wgetv);
+    int wrc = run_argv_rc(wgetv);
+    if (wrc == 0) { gz_update_net_tool = 2; gz_update_net_rc = 0; return 0; }
+    if (gz_update_net_tool == 0) gz_update_net_tool = (wrc == 127) ? 0 : 2;
+    return -1;
+}
+
+/* przetłumacz kod błędu curl na ludzki komunikat + wskazówkę */
+static void net_error_help(void) {
+    int rc = gz_update_net_rc;
+    if (gz_update_net_tool == 0) {
+        fprintf(stderr, "%s", T(
+            "hint: neither curl nor wget is installed - install one: apt install curl (or busybox wget)\n",
+            "wskazówka: brak curl i wget — zainstaluj jedno: apt install curl (albo busybox wget)\n"));
+        return;
+    }
+    /* kody wyjscia curl: 6=DNS, 7=polaczenie, 28=timeout, 35/51/60/77=SSL/TLS */
+    if (rc == 6) {
+        fprintf(stderr, "%s", T(
+            "hint: DNS cannot resolve api.github.com — check network/Wi-Fi (try: ping github.com)\n",
+            "wskazówka: DNS nie rozwiązuje api.github.com — sprawdź sieć/Wi-Fi (spróbuj: ping github.com)\n"));
+    } else if (rc == 7) {
+        fprintf(stderr, "%s", T(
+            "hint: no connection to GitHub - is the network up? (try: ping github.com)\n",
+            "wskazówka: brak połączenia z GitHubem — czy sieć działa? (spróbuj: ping github.com)\n"));
+    } else if (rc == 28) {
+        fprintf(stderr, "%s", T(
+            "hint: connection timed out - network too slow or blocked (firewall/proxy?)\n",
+            "wskazówka: przekroczony czas połączenia — sieć za wolna albo blokowana (firewall/proxy?)\n"));
+    } else if (rc == 35 || rc == 51 || rc == 60 || rc == 77 || rc == 90) {
+        time_t now = time(NULL);
+        struct tm tmv;
+        char tbuf[64] = "?";
+        if (localtime_r(&now, &tmv)) strftime(tbuf, sizeof tbuf, "%Y-%m-%d %H:%M", &tmv);
+        fprintf(stderr, T(
+            "hint: TLS/SSL error - the device clock may be wrong (system date is now: %s).\n"
+            "      Certificates are only valid between their dates; set the clock first:\n"
+            "      sudo date -s \"2026-12-24 12:00\"   (or enable NTP: sudo timedatectl set-ntp true)\n",
+            "wskazówka: błąd TLS/SSL — zegar urządzenia może być przestawiony (data systemowa: %s).\n"
+            "      Certyfikaty działają tylko w swoim zakresie dat; najpierw ustaw zegar:\n"
+            "      sudo date -s \"2026-12-24 12:00\"   (albo włącz NTP: sudo timedatectl set-ntp true)\n"),
+            tbuf);
+    } else {
+        fprintf(stderr, T("hint: curl exit code %d - run 'gamehub-zero --doctor' for full diagnostics\n",
+                          "wskazówka: kod błędu curl %d — uruchom 'gamehub-zero --doctor' po pełną diagnostykę\n"),
+                rc);
+    }
 }
 
 /* sha256 pliku przez sha256sum → hex w out (64 znaki); 0 = sukces */
@@ -189,6 +257,7 @@ int gz_update_run(int check_only) {
     if (fetch_url(GZ_UPDATE_API, json_path) != 0) {
         fprintf(stderr, "%s", T("error: cannot reach GitHub (network down? need curl or wget)\n",
                                 "błąd: nie mogę połączyć się z GitHubem (brak sieci? potrzebny curl lub wget)\n"));
+        net_error_help();
         return -1;
     }
     static char jsonbuf[256 * 1024];

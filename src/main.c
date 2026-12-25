@@ -10,6 +10,7 @@
 #include "core/gz_paths.h"
 #include "core/gz_update.h"
 #include "core/gz_uninstall.h"
+#include "core/gz_doctor.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -39,6 +40,7 @@ static void usage(const char *argv0) {
            "  --uninstall-purge  clean removal: app + its config, library db and logs\n"
            "                (your GAMES, saves, states and BIOS are never touched)\n"
            "  --yes         do not ask for confirmation (with --uninstall[-purge])\n"
+           "  --doctor      full diagnostics: paths, permissions, games, library, network\n"
            "  -v, --version show version\n"
            "  -h, --help    show this help\n"
            "Language: English is the default (Settings -> Language -> Polski).\n",
@@ -306,7 +308,7 @@ static int run_bench(void) {
 }
 
 int main(int argc, char **argv) {
-    int sim = 0, no_scan = 0, check = 0, bench = 0, upd = 0, uninst = 0, yes = 0;
+    int sim = 0, no_scan = 0, check = 0, bench = 0, upd = 0, uninst = 0, yes = 0, doc = 0;
     const char *sim_dir = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -330,6 +332,8 @@ int main(int argc, char **argv) {
             uninst = 2;
         } else if (!strcmp(argv[i], "--yes") || !strcmp(argv[i], "-y")) {
             yes = 1;
+        } else if (!strcmp(argv[i], "--doctor")) {
+            doc = 1;
         } else if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--version")) {
             printf("gamehub-zero %s\n", GZ_VERSION);
             return 0;
@@ -347,7 +351,22 @@ int main(int argc, char **argv) {
 
     if (check) return run_check();
     if (bench) return run_bench();
+    if (upd || uninst || doc) {
+        /* język komunikatów z configu (pl/en/...) — bez tego --update
+         * zawsze mówił po angielsku mimo polskiego configu */
+        gz_paths ptmp;
+        if (gz_paths_init(&ptmp) == 0) {
+            gz_config ctmp;
+            char cfgp[768];
+            snprintf(cfgp, sizeof cfgp, "%s/config.json", ptmp.config);
+            if (gz_config_load(&ctmp, cfgp) == 0) {
+                gz_i18n_set(gz_config_str(&ctmp, "ui.language", "en"));
+                gz_config_free(&ctmp);
+            }
+        }
+    }
     if (upd) return gz_update_run(upd == 2 ? 1 : 0) < 0 ? 1 : 0;
+    if (doc) return gz_doctor_run();
     if (uninst) {
         /* ścieżki potrzebne do listy danych; init może się nie udać na
          * egzotycznym systemie — wtedy i tak spróbujemy dpkg -r */
