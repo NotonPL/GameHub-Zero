@@ -3,6 +3,7 @@
 #include "../src/core/gz_util.h"
 #include "../src/core/gz_update.h"
 #include "../src/core/gz_uninstall.h"
+#include "../src/core/gz_doctor.h"
 #include "../src/core/gz_log.h"
 #include "../src/core/gz_json.h"
 #include "../src/core/gz_paths.h"
@@ -2322,6 +2323,39 @@ static void test_uninstall(void) {
     if (system(cmd) != 0) {}
 }
 
+static void test_doctor(void) {
+    printf("-- doctor (diagnostyka)\n");
+    char home[512];
+    snprintf(home, sizeof home, "/tmp/gz-docu-%d", (int)getpid());
+    char cmd[1400];
+    snprintf(cmd, sizeof cmd,
+             "rm -rf %s && mkdir -p '%s/Games/Nintendo/NES' '%s/Games/Config' && "
+             "printf 'NES\\x1a\\x08\\x00\\x11\\x00' > '%s/Games/Nintendo/NES/mario.nes' && "
+             "printf '{\n \"ui\": {\"language\": \"en\"}\n}\n' > '%s/Games/Config/config.json'",
+             home, home, home, home, home);
+    if (system(cmd) != 0) { CHECK(0, "doctor fixture"); return; }
+    setenv("GAMEHUB_HOME", home, 1);
+    char out[8192];
+    /* doctor drukuje na stdout — przechwyć przez potok jest trudne w C,
+     * więc wołamy gz_doctor_run i sprawdzamy rc (0 = bez problemów) */
+    (void)out;
+    int rc = gz_doctor_run();
+    CHECK(rc == 0, "doctor: brak problemów na poprawnym fixture");
+    /* pusty katalog gier → problemy */
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/Games/Nintendo'", home);
+    if (system(cmd) != 0) {}
+    snprintf(cmd, sizeof cmd, "rm -f '%s/Games/Nintendo/NES/mario.nes'", home);
+    if (system(cmd) != 0) {}
+    char cmd2[1400];
+    snprintf(cmd2, sizeof cmd2, "rm -rf '%s/Games/Nintendo' && mkdir -p '%s/Games'", home, home);
+    if (system(cmd2) != 0) {}
+    rc = gz_doctor_run();
+    CHECK(rc == 1, "doctor: pusty katalog gier → rc=1 (problemy)");
+    unsetenv("GAMEHUB_HOME");
+    snprintf(cmd, sizeof cmd, "rm -rf %s", home);
+    if (system(cmd) != 0) {}
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -2352,6 +2386,7 @@ int main(void) {
     test_nowe_funkcje();
     test_bugfix_022();
     test_uninstall();
+    test_doctor();
     test_update();
     test_input_fn_arrows();
     test_check();

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.5 — 2026-12-25
+
+### Added
+- **`gamehub-zero --doctor`** — full diagnostics in one command: user/HOME
+  (with a warning when run as root — root's home is `/root`, a classic cause
+  of "no games detected"), every path with read/write permissions, config
+  sanity (`games_path` pointing elsewhere is flagged!), the actual content
+  of the games directory, library database contents with `[missing]` marks,
+  a trial scan listing every detected game, last launcher log lines, and a
+  GitHub connectivity test with a specific diagnosis.
+
+### Fixed
+- **`--update` network errors now say WHY**: missing curl/wget, DNS failure,
+  no connection, timeout, or TLS/SSL error — each with a concrete hint,
+  including the classic wrong-device-clock case (TLS certificates require a
+  sane system date; the message shows the current date and how to fix it).
+  Previously every failure showed a generic "cannot reach GitHub".
+
 ## 0.2.4 — 2026-12-24
 
 ### Added

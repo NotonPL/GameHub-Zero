@@ -111,6 +111,29 @@ curl -fsSL https://raw.githubusercontent.com/NotonPL/GameHub-Zero/main/scripts/u
 sh /tmp/gz-uninstall.sh --purge                             # clean removal, works from any version
 ```
 
+## Troubleshooting
+
+**No games detected, or `--update` says GitHub is unreachable?** Run the
+built-in diagnostics and paste the report when asking for help:
+
+```sh
+gamehub-zero --doctor          # paths, permissions, games found, library, network, clock
+sudo gamehub-zero --doctor     # same, but as root (different home directory!)
+```
+
+The report checks where the launcher looks for games (`~/Games` by default —
+and warns if `games_path` in the config points elsewhere), lists the files it
+sees, runs a trial scan, and tests the GitHub connection with a specific hint
+(DNS? no network? wrong system clock — TLS certificates need a sane date?).
+
+Common causes of "no games detected":
+- the launcher was started with `sudo`/as root while the games live in a
+  normal user's `~/Games` (root's home is `/root`) — start it normally, or
+  run `sudo gamehub-zero --doctor` to see which paths root sees;
+- games are placed outside `~/Games/<platform>/`;
+- `games_path` in `~/Games/Config/config.json` points to a different folder
+  (Settings → reset it, or fix the file).
+
 ## Screenshots
 
 | Home | Library | Game details |

@@ -112,6 +112,29 @@ curl -fsSL https://raw.githubusercontent.com/NotonPL/GameHub-Zero/main/scripts/u
 sh /tmp/gz-uninstall.sh --purge                             # czyste usunięcie, działa z każdej wersji
 ```
 
+## Rozwiązywanie problemów
+
+**Nie wykrywa gier albo `--update` mówi, że GitHub jest nieosiągalny?**
+Uruchom wbudowaną diagnostykę i wklej raport, prosząc o pomoc:
+
+```sh
+gamehub-zero --doctor          # ścieżki, uprawnienia, wykryte gry, baza, sieć, zegar
+sudo gamehub-zero --doctor     # to samo jako root (INNY katalog domowy!)
+```
+
+Raport sprawdza, gdzie launcher szuka gier (domyślnie `~/Games` — i ostrzega,
+jeśli `games_path` w configu wskazuje gdzie indziej), wypisuje widziane pliki,
+uruchamia próbny skan i testuje połączenie z GitHubem z konkretną wskazówką
+(DNS? brak sieci? przestawiony zegar — certyfikaty TLS wymagają sensownej daty?).
+
+Najczęstsze przyczyny „nie wykrywa gier":
+- launcher uruchomiony przez `sudo`/jako root, a gry leżą w `~/Games`
+  zwykłego użytkownika (katalog domowy roota to `/root`) — uruchom normalnie
+  albo sprawdź `sudo gamehub-zero --doctor`, jakie ścieżki widzi root;
+- gry wrzucone poza `~/Games/<platforma>/`;
+- `games_path` w `~/Games/Config/config.json` wskazuje inny folder
+  (Ustawienia → przywróć domyślne albo popraw plik).
+
 ## Zrzuty ekranu
 
 | Ekran główny | Biblioteka | Szczegóły gry |
