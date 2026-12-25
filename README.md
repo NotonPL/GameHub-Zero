@@ -72,6 +72,20 @@ sudo gamehub-zero --update         # downloads the latest release, verifies sha2
 sudo gamehub-zero --update-check   # just check whether something new is available
 ```
 
+Installed a version older than 0.2.3 and the shell says `gamehub-zero: command
+not found`? The binary used to live only in `/usr/share/APPLaunch/bin/` —
+call it by its full path once (it will install the `gamehub-zero` command):
+
+```sh
+sudo /usr/share/APPLaunch/bin/gamehub-zero --update
+```
+
+Or reinstall in one line (works from any version):
+
+```sh
+curl -fsSL https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb -o /tmp/gz.deb && sudo dpkg -i --ignore-missing /tmp/gz.deb
+```
+
 This is the only network feature in the app and it never runs on its own.
 
 ## Screenshots
