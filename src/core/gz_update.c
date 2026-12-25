@@ -220,6 +220,8 @@ int gz_update_run(int check_only) {
     if (check_only) {
         printf(T("Run: sudo gamehub-zero --update\n",
                  "Uruchom: sudo gamehub-zero --update\n"));
+        printf(T("(if 'gamehub-zero' is not found: sudo /usr/share/APPLaunch/bin/gamehub-zero --update)\n",
+                 "(jeśli nie ma komendy 'gamehub-zero': sudo /usr/share/APPLaunch/bin/gamehub-zero --update)\n"));
         return 1;
     }
 
@@ -286,5 +288,7 @@ int gz_update_run(int check_only) {
     }
     printf(T("Updated to %s. Restart the app to use the new version.\n",
              "Zaktualizowano do %s. Uruchom aplikację ponownie.\n"), rel.ver);
+    printf(T("Note: from v0.2.3 on, 'sudo gamehub-zero --update' also works directly.\n",
+             "Uwaga: od v0.2.3 działa też wprost 'sudo gamehub-zero --update'.\n"));
     return 1;
 }

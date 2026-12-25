@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3 — 2026-12-24
+
+### Fixed
+- **`gamehub-zero --update` was not found as a command**: the binary was
+  installed only into `/usr/share/APPLaunch/bin/` with no `/usr/bin` entry,
+  so the shell could not find it. The package now ships a
+  `/usr/bin/gamehub-zero` symlink — `sudo gamehub-zero --update` works from
+  any terminal. Update messages also mention the full path for installations
+  older than 0.2.3.
+
 ## 0.2.2 — 2026-12-24
 
 ### Fixed

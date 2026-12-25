@@ -73,6 +73,20 @@ sudo gamehub-zero --update         # pobiera najnowsze wydanie, weryfikuje sha25
 sudo gamehub-zero --update-check   # tylko sprawdza, czy jest coś nowego
 ```
 
+Masz wersję starszą niż 0.2.3 i powłoka pisze `gamehub-zero: nie znaleziono
+polecenia`? Binarka leżała tylko w `/usr/share/APPLaunch/bin/` — wywołaj ją
+raz pełną ścieżką (przy okazji zainstaluje się komenda `gamehub-zero`):
+
+```sh
+sudo /usr/share/APPLaunch/bin/gamehub-zero --update
+```
+
+Albo zainstaluj ponownie jedną komendą (działa z każdej wersji):
+
+```sh
+curl -fsSL https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb -o /tmp/gz.deb && sudo dpkg -i --ignore-missing /tmp/gz.deb
+```
+
 To jedyna funkcja sieciowa aplikacji i nigdy nie działa sama z siebie.
 
 ## Zrzuty ekranu

@@ -57,6 +57,11 @@ else
     echo "uwaga: brak $CORES_DIR/*_libretro.so — pakiet BEZ rdzeni (uruchom scripts/fetch_cores.sh albo scripts/build_cores.sh)"
 fi
 install -m 0755 "$BIN" "$DIST/usr/share/APPLaunch/bin/gamehub-zero"
+# symlink w /usr/bin — dzięki temu „gamehub-zero --update” działa z terminala
+# (bez niego binarka była tylko w /usr/share/APPLaunch/bin i „gamehub-zero”
+# nie było znajdowane jako komenda — zgłoszenie z urządzenia, v0.2.2).
+mkdir -p "$DIST/usr/bin"
+ln -sf ../share/APPLaunch/bin/gamehub-zero "$DIST/usr/bin/gamehub-zero"
 cp packaging/gamehub-zero.desktop "$DIST/usr/share/APPLaunch/applications/gamehub-zero.desktop"
 # ikona: nowa grafika z repo (ImageMagick, jeśli jest) → fallback: font8x8
 if command -v convert >/dev/null 2>&1; then
