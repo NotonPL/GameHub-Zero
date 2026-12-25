@@ -2,6 +2,7 @@
  * Uruchamiane bez urządzeń: tymczasowe katalogi, mock sysfs, stdin symulacji. */
 #include "../src/core/gz_util.h"
 #include "../src/core/gz_update.h"
+#include "../src/core/gz_uninstall.h"
 #include "../src/core/gz_log.h"
 #include "../src/core/gz_json.h"
 #include "../src/core/gz_paths.h"
@@ -2226,6 +2227,101 @@ static void test_bugfix_022(void) {
     gz_library_close(lib);
 }
 
+static void test_uninstall(void) {
+    printf("-- uninstall (komendy usuwania)\n");
+    /* fixture: dom z danymi aplikacji + grą usera */
+    char home[512];
+    snprintf(home, sizeof home, "/tmp/gz-uninst-%d", (int)getpid());
+    char cmd[1024];
+    snprintf(cmd, sizeof cmd,
+             "rm -rf %s && mkdir -p '%s/.local/share/gamehub-zero/logs' "
+             "'%s/Games/Config/dosbox' '%s/Games/Config/retroarch' "
+             "'%s/Games/DOS/Arena' '%s/Games/Nintendo/NES' && "
+             "echo '{}' > '%s/Games/Config/config.json' && "
+             "echo '{}' > '%s/Games/Config/keybinds.json' && "
+             "echo '{}' > '%s/Games/Config/keymap.json' && "
+             "echo 'x' > '%s/Games/Config/retroarch/append.cfg' && "
+             "echo 'x' > '%s/Games/Config/retroarch/own-user-file.txt' && "
+             "echo 'MZ' > '%s/Games/DOS/Arena/ARENA.EXE' && "
+             "echo 'x' > '%s/.local/share/gamehub-zero/library.db'",
+             home, home, home, home, home, home, home, home, home, home,
+             home, home, home, home);
+    if (system(cmd) != 0) { CHECK(0, "uninstall fixture setup"); return; }
+    setenv("GAMEHUB_HOME", home, 1);
+    gz_paths p;
+    CHECK(gz_paths_init(&p) == 0, "uninstall: paths init");
+
+    char tgs[8][640];
+    /* bez purge: pusta lista */
+    CHECK(gz_uninstall_targets(0, tgs, 8) == 0, "uninstall: brak celów bez purge");
+    /* z purge: 5 ścieżek (data, config.json, keybinds, keymap, dosbox,
+     * retroarch/append.cfg) — dokładnie te, które istnieją */
+    int n = gz_uninstall_targets(1, tgs, 8);
+    CHECK(n == 6, "uninstall: 6 celów purge (data+config×3+dosbox+append.cfg)");
+    int found_data = 0, found_cfg = 0, found_dosbox = 0, found_append = 0;
+    for (int i = 0; i < n; i++) {
+        if (strstr(tgs[i], "gamehub-zero")) found_data = 1;
+        if (strstr(tgs[i], "config.json")) found_cfg = 1;
+        if (strstr(tgs[i], "dosbox")) found_dosbox = 1;
+        if (strstr(tgs[i], "append.cfg")) found_append = 1;
+        /* każdy cel musi leżeć w fixture home */
+        CHECK(strncmp(tgs[i], home, strlen(home)) == 0, "uninstall: cel w home");
+    }
+    CHECK(found_data && found_cfg && found_dosbox && found_append,
+          "uninstall: komplet celów");
+
+    /* NIE ma na liście: gier, save'ów, plików usera w retroarch */
+    for (int i = 0; i < n; i++) {
+        CHECK(strstr(tgs[i], "ARENA") == NULL, "uninstall: gra nie jest celem");
+        CHECK(strstr(tgs[i], "NES") == NULL, "uninstall: NES nie jest celem");
+        CHECK(strstr(tgs[i], "own-user-file") == NULL,
+              "uninstall: plik usera w retroarch nie jest celem");
+        CHECK(strcmp(tgs[i], p.games) != 0, "uninstall: ~/Games nie jest celem");
+    }
+
+    /* dryrun: pełny przebieg niczego nie usuwa */
+    setenv("GAMEHUB_UNINSTALL_DRYRUN", "1", 1);
+    CHECK(gz_uninstall_run(1, 1) == 0, "uninstall: dryrun rc=0");
+    struct stat st;
+    CHECK(stat(p.data, &st) == 0, "uninstall: dryrun nie usunął danych");
+    unsetenv("GAMEHUB_UNINSTALL_DRYRUN");
+
+    /* pełny przebieg purge z fałszywym dpkg (root → dpkg wprost przez PATH) */
+    char fbin[600];
+    snprintf(fbin, sizeof fbin, "%s/bin", home);
+    char mk[1200];
+    snprintf(mk, sizeof mk,
+             "mkdir -p '%s' && printf '#!/bin/sh\necho fake-dpkg $*\n' > '%s/dpkg' "
+             "&& chmod +x '%s/dpkg'", fbin, fbin, fbin);
+    if (system(mk) != 0) { CHECK(0, "uninstall fake dpkg"); }
+    char oldpath[2048];
+    snprintf(oldpath, sizeof oldpath, "%s", getenv("PATH") ? getenv("PATH") : "");
+    char newpath[2100];
+    snprintf(newpath, sizeof newpath, "%s:%s", fbin, oldpath);
+    setenv("PATH", newpath, 1);
+    CHECK(gz_uninstall_run(1, 1) == 0, "uninstall: pełny purge run rc=0");
+    setenv("PATH", oldpath, 1);
+
+    /* dane aplikacji usunięte */
+    CHECK(stat(p.data, &st) != 0, "uninstall: data usunięte");
+    snprintf(cmd, sizeof cmd, "%s/Games/Config/config.json", home);
+    CHECK(stat(cmd, &st) != 0, "uninstall: config.json usunięty");
+    snprintf(cmd, sizeof cmd, "%s/Games/Config/dosbox", home);
+    CHECK(stat(cmd, &st) != 0, "uninstall: dosbox/ usunięte");
+    /* pliki usera ZOSTAJĄ */
+    snprintf(cmd, sizeof cmd, "%s/Games/DOS/Arena/ARENA.EXE", home);
+    CHECK(stat(cmd, &st) == 0, "uninstall: gra ZOSTAJE");
+    snprintf(cmd, sizeof cmd, "%s/Games/Nintendo/NES", home);
+    CHECK(stat(cmd, &st) == 0, "uninstall: katalog NES ZOSTAJE");
+    snprintf(cmd, sizeof cmd, "%s/Games/Config/retroarch/own-user-file.txt", home);
+    CHECK(stat(cmd, &st) == 0, "uninstall: plik usera w retroarch ZOSTAJE");
+
+    setenv("GAMEHUB_HOME", "", 1); /* wróć do domyślnego */
+    unsetenv("GAMEHUB_HOME");
+    snprintf(cmd, sizeof cmd, "rm -rf %s", home);
+    if (system(cmd) != 0) {}
+}
+
 int main(void) {
     printf("GameHub Zero — testy\n");
     test_json();
@@ -2255,6 +2351,7 @@ int main(void) {
     test_ui_nav();
     test_nowe_funkcje();
     test_bugfix_022();
+    test_uninstall();
     test_update();
     test_input_fn_arrows();
     test_check();
