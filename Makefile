@@ -26,7 +26,7 @@ SQLITE_OBJ = vendor/sqlite-amalgamation-master/sqlite3.o
 TEST_SRC = $(wildcard tests/test_*.c)
 TEST_BIN = gz_tests
 
-.PHONY: all clean test sim deb
+.PHONY: all clean test test-i18n test-emulator-install sim deb
 
 all: gamehub-zero
 
@@ -46,7 +46,7 @@ vendor/sqlite-amalgamation-master/sqlite3.o: $(SQLITE)
 # --- cross static aarch64-linux-musl przez zig (pip install ziglang) ---
 # cortex_a53 bez rozszerzeń krypto (aes/sha2) — inaczej SIGILL na RP3A0
 # (patrz docs/audit.md §1; ten sam constraint co w Gh0st SDK).
-ZIG_CPU ?= cortex_a53-aes-sha2
+ZIG_CPU ?= cortex_a53
 
 zig:
 	python3 -m ziglang cc -std=c99 -O2 -D_GNU_SOURCE -target aarch64-linux-musl \
@@ -59,7 +59,13 @@ zig:
 $(TEST_BIN): $(LIB_OBJ) $(SQLITE_OBJ) $(TEST_SRC)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ $(TEST_SRC) $(LIB_OBJ) $(SQLITE_OBJ) $(LDLIBS)
 
-test: $(TEST_BIN)
+test-i18n:
+	python3 scripts/check_i18n.py .
+
+test-emulator-install:
+	python3 scripts/check_emulator_install.py .
+
+test: test-i18n test-emulator-install $(TEST_BIN)
 	./$(TEST_BIN)
 
 # --- symulator: klatki UI do katalogu ---

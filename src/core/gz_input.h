@@ -13,7 +13,8 @@ typedef enum {
     GZ_ACT_F5, GZ_ACT_F6, GZ_ACT_F7, GZ_ACT_F8,
     GZ_ACT_F9, GZ_ACT_F10, GZ_ACT_F11, GZ_ACT_F12,
     GZ_ACT_CHAR,      /* znak w ev.ch */
-    GZ_ACT_QUIT
+    GZ_ACT_QUIT,
+    GZ_ACT_BACKSPACE  /* wewnętrzne zdarzenie edytora/wyszukiwarki */
 } gz_action;
 
 typedef struct {
@@ -57,6 +58,7 @@ typedef struct {
     char devname[128];
     int  map[768];                 /* KEY_* → gz_action (KEY_CNT<768) */
     int  shift;                    /* stan Shift */
+    int  text_input;               /* ustawiane przez UI przed odczytem */
     int  last_key;                 /* ostatni odczytany keycode (-1 = brak) */
     long last_key_t;               /* time() ostatniego naciśnięcia */
     /* lista wykrytych urządzeń wejściowych (dla UI Controllers) */

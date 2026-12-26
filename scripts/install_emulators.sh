@@ -24,8 +24,17 @@ fi
 
 install_one() {
     local pkg="$1"
-    if command -v "$pkg" >/dev/null 2>&1; then
-        say "OK: $pkg już zainstalowany ($(command -v "$pkg"))"
+    local bin="${2:-$1}"
+    # Package names and executable names are not always identical (vice ->
+    # x64sc, fuse-emulator -> fuse).  dpkg also detects packages whose binary
+    # is in /usr/games and therefore absent from the GUI's PATH.
+    if command -v dpkg-query >/dev/null 2>&1 && \
+       dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed'; then
+        say "OK: pakiet $pkg już zainstalowany"
+        return 0
+    fi
+    if command -v "$bin" >/dev/null 2>&1; then
+        say "OK: $bin już zainstalowany ($(command -v "$bin"))"
         return 0
     fi
     say "→ instaluję $pkg ..."
@@ -40,27 +49,33 @@ say "== 2/4 Emulatory =="
 install_one retroarch     # NES, SNES, GB, GBC, GBA, N64, Sega, PS1, Amiga (przez rdzenie)
 install_one dosbox        # gry DOS (obsługiwane też dosbox-staging i dosbox-x)
 install_one scummvm       # gry przygodowe
-install_one mupen64plus-ui-console  # N64 (opcjonalnie — alternatywa dla rdzeni libretro)
-install_one fs-uae        # Amiga (opcjonalnie)
-install_one unzip          # rozpakowywanie gier DOS z .zip
+install_one vice x64sc    # C64 (pakiet vice, binarka x64sc)
+install_one fuse-emulator fuse  # ZX Spectrum (nie mylić z systemowym fuse)
+install_one hatari        # Atari ST
+install_one stella        # Atari 2600
+install_one mupen64plus-ui-console mupen64plus  # N64 (alternatywa dla rdzenia)
+install_one fs-uae        # Amiga (alternatywa dla rdzenia)
+install_one unzip         # rozpakowywanie gier DOS z .zip
 
 say "== 3/4 Rdzenie libretro — najpopularniejsze (dynamiczne szukanie) =="
-# Nie zgadujemy nazw pakietów: szukamy po kluczach i instalujemy to,
-# co apt znajdzie. Klucze = rdzenia domyślne GameHub Zero
-# (docs/emulators.md §2: nestopia, snes9x, gambatte, mgba,
-#  genesis_plus_gx, pcsx_rearmed).
-CORE_KEYS="nestopia snes9x gambatte mgba genesisplusgx genesis_plus_gx pcsx"
+# Klucze są znormalizowanymi nazwami rdzeni domyślnych z gz_config.c.
+# Porównujemy końcówkę znormalizowanej nazwy pakietu: libretro-genesis-plus-gx
+# i libretro_genesis_plus_gx są równoważne, ale snes9x2010 nie jest błędnie
+# uznawany za domyślny snes9x, a mupen64plus_next_develop za mupen64plus_next.
+CORE_KEYS="nestopia snes9x gambatte mgba genesisplusgx pcsxrearmed mupen64plusnext puae mednafenpcefast stella prosystem handy mednafenwswan race"
 avail="$(apt-cache search --names-only 'libretro-' 2>/dev/null | awk '{print $1}' | grep -v -- '-core-info' || true)"
 installed=0
 if [ -n "${avail:-}" ]; then
-    for k in $CORE_KEYS; do
-        for p in $avail; do
-            case "$p" in
-                *"$k"*)
+    for p in $avail; do
+        pnorm="$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
+        for k in $CORE_KEYS; do
+            case "$pnorm" in
+                *"$k")
                     if $APT install -y "$p" >/dev/null 2>&1; then
                         say "OK: rdzeń $p"
                         installed=1
                     fi
+                    break
                     ;;
             esac
         done

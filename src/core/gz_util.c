@@ -186,6 +186,15 @@ int gz_run_argv(char *const argv[]) {
     return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -1;
 }
 
+static int mkdir_one(const char *path, int mode) {
+    if (mkdir(path, mode) == 0) return 0;
+    if (errno != EEXIST) return -1;
+    /* EEXIST może oznaczać także zwykły plik albo symlink do niego.
+     * Tylko istniejący katalog jest poprawnym rezultatem mkdir -p. */
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode) ? 0 : -1;
+}
+
 int gz_mkdirs(const char *path, int mode) {
     if (!path || !*path) return -1;
     char tmp[4096];
@@ -195,12 +204,12 @@ int gz_mkdirs(const char *path, int mode) {
     for (char *p = tmp + 1; *p; p++) {
         if (*p == '/') {
             *p = 0;
-            if (mkdir(tmp, mode) != 0 && errno != EEXIST) return -1;
+            int rc = mkdir_one(tmp, mode);
             *p = '/';
+            if (rc != 0) return -1;
         }
     }
-    if (mkdir(tmp, mode) != 0 && errno != EEXIST) return -1;
-    return 0;
+    return mkdir_one(tmp, mode);
 }
 
 bool gz_file_exists(const char *path) {

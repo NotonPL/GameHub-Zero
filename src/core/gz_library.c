@@ -25,7 +25,8 @@ static const char *SCHEMA =
     "  last_played INTEGER NOT NULL DEFAULT 0,"
     "  compat TEXT NOT NULL DEFAULT 'unknown',"
     "  notes TEXT NOT NULL DEFAULT '',"
-    "  missing INTEGER NOT NULL DEFAULT 0"
+    "  missing INTEGER NOT NULL DEFAULT 0,"
+    "  platform_manual INTEGER NOT NULL DEFAULT 0"
     ");"
     "CREATE TABLE IF NOT EXISTS meta ("
     "  key TEXT PRIMARY KEY, value TEXT"
@@ -43,6 +44,26 @@ static int exec_sql(sqlite3 *db, const char *sql) {
     return rc == SQLITE_OK ? 0 : -1;
 }
 
+/* CREATE TABLE IF NOT EXISTS does not migrate an existing library.  Add the
+ * manual-classification flag once, without touching games or user metadata. */
+static int ensure_platform_manual_column(sqlite3 *db) {
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, "PRAGMA table_info(games)", -1, &st, NULL) != SQLITE_OK)
+        return -1;
+    int found = 0;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        const unsigned char *name = sqlite3_column_text(st, 1);
+        if (name && !strcmp((const char *)name, "platform_manual")) {
+            found = 1;
+            break;
+        }
+    }
+    sqlite3_finalize(st);
+    if (found) return 0;
+    return exec_sql(db, "ALTER TABLE games ADD COLUMN platform_manual "
+                        "INTEGER NOT NULL DEFAULT 0");
+}
+
 gz_library *gz_library_open(const char *db_path) {
     sqlite3 *db = NULL;
     if (sqlite3_open(db_path, &db) != SQLITE_OK) {
@@ -51,7 +72,7 @@ gz_library *gz_library_open(const char *db_path) {
         return NULL;
     }
     sqlite3_busy_timeout(db, 2000);
-    if (exec_sql(db, SCHEMA) != 0) {
+    if (exec_sql(db, SCHEMA) != 0 || ensure_platform_manual_column(db) != 0) {
         sqlite3_close(db);
         return NULL;
     }
@@ -96,7 +117,9 @@ int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
     sqlite3_stmt *up = NULL, *miss = NULL, *mv = NULL, *dup = NULL, *ex = NULL;
     sqlite3_prepare_v2(lib->db,
         "INSERT INTO games(path,name,platform,missing) VALUES(?,?,?,0) "
-        "ON CONFLICT(path) DO UPDATE SET name=excluded.name, platform=excluded.platform, missing=0",
+        "ON CONFLICT(path) DO UPDATE SET name=excluded.name, "
+        "platform=CASE WHEN games.platform_manual=1 THEN games.platform "
+        "ELSE excluded.platform END, missing=0",
         -1, &up, NULL);
     sqlite3_prepare_v2(lib->db, "UPDATE games SET missing=1", -1, &miss, NULL);
     sqlite3_prepare_v2(lib->db, "SELECT 1 FROM games WHERE path=?", -1, &ex, NULL);
@@ -106,7 +129,8 @@ int gz_library_sync(gz_library *lib, const gz_scan_list *scan) {
      * nazwie — przy zmianie detekcji (dos↔win) przeniesiony plik nie
      * zostaje duplikatem [missing] obok nowego wpisu. */
     sqlite3_prepare_v2(lib->db,
-        "UPDATE games SET path=?1, platform=?3, missing=0 "
+        "UPDATE games SET path=?1, "
+        "platform=CASE WHEN platform_manual=1 THEN platform ELSE ?3 END, missing=0 "
         "WHERE rowid=(SELECT rowid FROM games WHERE missing=1 AND name=?2 "
         "  AND path<>?1 ORDER BY (platform=?3) DESC LIMIT 1) "
         "  AND NOT EXISTS(SELECT 1 FROM games WHERE path=?1)",
@@ -272,12 +296,12 @@ int gz_library_set_favorite(gz_library *lib, long id, int fav) {
 
 int gz_library_assign(gz_library *lib, long id, const char *platform, const char *backend) {
     sqlite3_stmt *st = NULL;
-    if (sqlite3_prepare_v2(lib->db,
-            "UPDATE games SET platform=COALESCE(?2,platform), backend=?3 WHERE id=?1",
-            -1, &st, NULL) != SQLITE_OK) return -1;
+    const char *sql = platform
+        ? "UPDATE games SET platform=?2, platform_manual=1, backend=?3 WHERE id=?1"
+        : "UPDATE games SET backend=?3 WHERE id=?1";
+    if (sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL) != SQLITE_OK) return -1;
     sqlite3_bind_int64(st, 1, id);
     if (platform) sqlite3_bind_text(st, 2, platform, -1, SQLITE_TRANSIENT);
-    else sqlite3_bind_null(st, 2);
     if (backend) sqlite3_bind_text(st, 3, backend, -1, SQLITE_TRANSIENT);
     else sqlite3_bind_null(st, 3);
     int rc = sqlite3_step(st) == SQLITE_DONE ? 0 : -1;

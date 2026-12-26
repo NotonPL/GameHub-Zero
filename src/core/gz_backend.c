@@ -298,22 +298,37 @@ int gz_backend_config_file(const gz_backend *b, char *out, size_t outsz) {
     if (!b || !out || !outsz) return -1;
     const gz_paths *p = gz_paths_get();
     if (!p) return -1;
-    /* 1) config generowany przez launcher (RetroArch append.cfg) */
+    /* 1) config generowany przez launcher (RetroArch append.cfg).
+     * Nie wolno tu przejść do ogólnego <id>.conf: UI i generator używają
+     * właśnie append.cfg jako głównego pliku konfiguracyjnego. */
     if (!strcmp(b->id, "retroarch")) {
-        snprintf(out, outsz, "%s/retroarch/append.cfg", p->config);
-        if (access(out, R_OK) == 0) return 0;
         char dir[768];
         snprintf(dir, sizeof dir, "%s/retroarch", p->config);
-        gz_mkdirs(dir, 0755);
+        if (gz_mkdirs(dir, 0755) != 0) return -1;
+        snprintf(out, outsz, "%s/append.cfg", dir);
+        if (access(out, R_OK) != 0) {
+            const char *hdr = "# GameHub Zero - RetroArch configuration\n";
+            if (gz_write_file(out, hdr, strlen(hdr)) != 0) return -1;
+        }
+        return 0;
     }
-    /* 2) prawdziwy config emulatora w ~/.config (ScummVM pisze sam) */
+    /* 2) prawdziwy config emulatora w ~/.config (ScummVM pisze sam).
+     * Tworzymy go również przy pierwszym otwarciu, aby edytor zawsze
+     * dostał istniejący plik o właściwej nazwie. */
     if (!strcmp(b->id, "scummvm")) {
         const char *home = getenv("HOME");
-        if (home && *home) {
-            char real[768];
-            snprintf(real, sizeof real, "%s/.config/scummvm/scummvm.ini", home);
-            if (access(real, R_OK) == 0) { snprintf(out, outsz, "%s", real); return 0; }
+        char dir[768];
+        if (home && *home)
+            snprintf(dir, sizeof dir, "%s/.config/scummvm", home);
+        else
+            snprintf(dir, sizeof dir, "%s/scummvm", p->config);
+        if (gz_mkdirs(dir, 0755) != 0) return -1;
+        snprintf(out, outsz, "%s/scummvm.ini", dir);
+        if (access(out, R_OK) != 0) {
+            const char *hdr = "# GameHub Zero - ScummVM configuration\n";
+            if (gz_write_file(out, hdr, strlen(hdr)) != 0) return -1;
         }
+        return 0;
     }
     /* 3) domyślnie: ~/Games/Config/<id>/<id>.conf — tworzony z nagłówkiem,
      *    żeby edytor miał co otworzyć (i przeglądarka plików pokazała). */
@@ -330,24 +345,44 @@ int gz_backend_config_file(const gz_backend *b, char *out, size_t outsz) {
     return 0;
 }
 
+static int custom_backend_index(const char *id) {
+    for (int i = 0; i < n_customs; i++)
+        if (CUSTOMS[i].id && strcmp(CUSTOMS[i].id, id) == 0) return i;
+    return -1;
+}
+
+static int builtin_backend_overridden(const char *id) {
+    return custom_backend_index(id) >= 0;
+}
+
 size_t gz_backend_count(void) {
-    return (size_t)(BUILTINS_LEN + n_customs);
+    size_t n = (size_t)n_customs;
+    for (int i = 0; i < BUILTINS_LEN; i++)
+        if (!builtin_backend_overridden(BUILTINS[i].id)) n++;
+    return n;
 }
 
 gz_backend *gz_backend_at(size_t i) {
-    if (i < (size_t)BUILTINS_LEN) return &BUILTINS[i];
-    i -= (size_t)BUILTINS_LEN;
+    for (int j = 0; j < BUILTINS_LEN; j++) {
+        if (builtin_backend_overridden(BUILTINS[j].id)) continue;
+        if (i == 0) return &BUILTINS[j];
+        i--;
+    }
     if (i < (size_t)n_customs) return &CUSTOMS[i];
     return NULL;
 }
 
 gz_backend *gz_backend_by_id(const char *id) {
     if (!id) return NULL;
+    int custom = custom_backend_index(id);
+    if (custom >= 0) return &CUSTOMS[custom];
     for (int i = 0; i < BUILTINS_LEN; i++)
         if (strcmp(BUILTINS[i].id, id) == 0) return &BUILTINS[i];
-    for (int i = 0; i < n_customs; i++)
-        if (strcmp(CUSTOMS[i].id, id) == 0) return &CUSTOMS[i];
     return NULL;
+}
+
+int gz_backend_requires_core(const gz_backend *b) {
+    return b && !b->custom && b->id && !strcmp(b->id, "retroarch");
 }
 
 /* ---------------- detekcja ---------------- */
@@ -897,10 +932,13 @@ static int scummvm_target(const char *game_path, char *out, size_t outsz) {
         return -1;
     }
     char *text = NULL;
-    if (gz_read_file(probe, &text, NULL) != 0) return -1;
+    size_t text_len = 0;
+    if (gz_read_file(probe, &text, &text_len) != 0) return -1;
     char *line = text;
-    if ((unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB &&
-        (unsigned char)line[2] == 0xBF)
+    /* Krótkie/puste pliki są dozwolone przez gz_read_file, ale nie mają
+     * trzech bajtów BOM — sprawdzamy długość przed odczytem line[2]. */
+    if (text_len >= 3 && (unsigned char)line[0] == 0xEF &&
+        (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF)
         line += 3;                       /* pomiń BOM UTF-8 (notatniki Windows) */
     char *nl = strchr(line, '\n');
     if (nl) *nl = 0;
@@ -948,8 +986,11 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
 
     char rom_dir[2048];
     snprintf(rom_dir, sizeof rom_dir, "%s", game_path);
-    char *sl = strrchr(rom_dir, '/');
-    if (sl) *sl = 0;
+    if (!gz_is_dir(game_path)) {
+        char *sl = strrchr(rom_dir, '/');
+        if (sl) *sl = 0;
+        else snprintf(rom_dir, sizeof rom_dir, ".");
+    }
 
     const char *core = gz_core_for_platform(cfg, platform);
     char core_path[1024];
@@ -965,15 +1006,18 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
         return 0;
     }
 
-    if (!strcmp(b->id, "retroarch")) {
+    if (gz_backend_requires_core(b)) {
+        /* RetroArch bez -L otwiera menu zamiast uruchomić grę. Brak
+         * mapowania albo nieznaleziony plik rdzenia jest błędem, nie
+         * powodem do budowania niepełnego argv. */
+        if (!core_path[0]) return -1;
         char cfgfile[768];
         gen_retroarch_cfg(cfg, platform, game_name, game_path,
                           cfgfile, sizeof cfgfile);
+        if (!cfgfile[0]) return -1;
         gz_strlist_push(argv, b->resolved);
-        if (core_path[0]) {
-            gz_strlist_push(argv, "-L");
-            gz_strlist_push(argv, core_path);
-        }
+        gz_strlist_push(argv, "-L");
+        gz_strlist_push(argv, core_path);
         gz_strlist_push(argv, "--appendconfig");
         gz_strlist_push(argv, cfgfile);
         gz_strlist_push(argv, "-f"); /* fullscreen */
@@ -992,6 +1036,8 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
     }
     if (!strcmp(b->id, "scummvm")) {
         char target[512];
+        if (scummvm_target(game_path, target, sizeof target) != 0)
+            return -1;
         gz_strlist_push(argv, b->resolved);
         gz_strlist_push(argv, "-f");
         /* Ścieżka danych gry: scummvm -p <katalog> <id> działa także dla
@@ -1003,8 +1049,7 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
             gz_strlist_push(argv, "-p");
             gz_strlist_push(argv, sdir);
         }
-        if (scummvm_target(game_path, target, sizeof target) == 0)
-            gz_strlist_push(argv, target);
+        gz_strlist_push(argv, target);
         return 0;
     }
     if (!strcmp(b->id, "mupen64plus")) {
@@ -1050,6 +1095,24 @@ int gz_backend_build_argv(const gz_backend *b, const char *game_path,
 
 /* ---------------- deskryptory użytkownika (JSON) ---------------- */
 
+/* Custom descriptors own every string and array below.  Re-reading a backend
+ * directory replaces that descriptor instead of leaking or duplicating it. */
+static void clear_custom_backend(gz_backend *b) {
+    free((char *)b->id);
+    free((char *)b->name);
+    free((char *)b->exe);
+    free((char *)b->notes);
+    if (b->platforms_owned) {
+        for (char **p = b->platforms_owned; *p; p++) free(*p);
+        free(b->platforms_owned);
+    }
+    if (b->argv_tmpl) {
+        for (char **p = b->argv_tmpl; *p; p++) free(*p);
+        free(b->argv_tmpl);
+    }
+    memset(b, 0, sizeof *b);
+}
+
 int gz_backend_load_dir(const char *dir) {
     DIR *d = opendir(dir);
     if (!d) return 0; /* brak katalogu — normalne */
@@ -1072,8 +1135,14 @@ int gz_backend_load_dir(const char *dir) {
         const char *exe = gz_json_str(gz_json_get(j, "exe"), NULL);
         if (!id || !exe) { gz_json_free(j); continue; }
 
-        gz_backend *b = &CUSTOMS[n_customs];
-        memset(b, 0, sizeof *b);
+        int slot = custom_backend_index(id);
+        if (slot < 0) {
+            if (n_customs >= MAX_CUSTOM) { gz_json_free(j); continue; }
+            slot = n_customs++;
+        }
+        gz_backend *b = &CUSTOMS[slot];
+        if (b->custom) clear_custom_backend(b);
+        else memset(b, 0, sizeof *b);
         b->custom = 1;
         b->id = gz_strdup(id);
         b->name = gz_strdup(gz_json_str(gz_json_get(j, "name"), id));
@@ -1101,7 +1170,6 @@ int gz_backend_load_dir(const char *dir) {
              * prościej: pole required_bios wypełniamy z JSON tylko dla display */
             (void)nb;
         }
-        n_customs++;
         loaded++;
         GZ_INFO("backend JSON: załadowano '%s' (%s)", id, exe);
         gz_json_free(j);
@@ -1185,7 +1253,7 @@ int gz_backend_check(const gz_config *cfg, char *out, size_t outsz) {
             total++;
             if (b->exe && !b->available) continue; /* brak backendu = brak gotowości */
 
-            if (!strcmp(b->id, "retroarch")) {
+            if (gz_backend_requires_core(b)) {
                 const char *core = cfg ? gz_core_for_platform(cfg, *p) : NULL;
                 if (!core) {
                     chk_append(out, outsz, &used,

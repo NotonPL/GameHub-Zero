@@ -4,7 +4,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -43,12 +45,18 @@ static const ext_rule EXT_RULES[] = {
     { ".sfc", "snes" }, { ".smc", "snes" }, { ".fig", "snes" }, { ".swc", "snes" },
     { ".gb", "gb" }, { ".gbc", "gbc" }, { ".gba", "gba" }, { ".nds", "nds" },
     { ".n64", "n64" }, { ".z64", "n64" }, { ".v64", "n64" },
+    /* PBP is most commonly a PSP executable.  ISO remains ambiguous
+     * (PS1, PS2, PSP, ...) and is only classified from its directory. */
+    { ".pbp", "psp" },
     { ".sms", "sms" }, { ".gg", "gg" },
     { ".md", "md" }, { ".gen", "md" }, { ".smd", "md" },
     { ".adf", "amiga" }, { ".adz", "amiga" }, { ".dms", "amiga" },
     { ".pce", "pce" }, { ".ngp", "ngp" }, { ".ngc", "ngp" },
     { ".ws", "ws" }, { ".wsc", "ws" },
+    { ".pc2", "ws" }, { ".pcv2", "ws" },
     { ".a26", "a2600" }, { ".a78", "a7800" }, { ".lnx", "lynx" },
+    /* PS1 cue sheets and disc images are recognized below only in an
+     * explicit PS1 directory.  These suffixes are shared by other consoles. */
     { ".scummvm", "scummvm" },
     /* Commodore 64 */
     { ".d64", "c64" }, { ".d71", "c64" }, { ".d81", "c64" },
@@ -69,7 +77,120 @@ static int has_ext(const char *name, const char *ext) {
     return gz_ends_with_ci(name, ext);
 }
 
+/* Case-insensitive substring search for the directory rules.  Paths on the
+ * device are not normalized by the filesystem, so /sony/ps1 and /Sony/PS1
+ * must describe the same platform. */
+static int path_contains_ci(const char *path, const char *needle) {
+    if (!path || !needle || !*needle) return 0;
+    size_t n = strlen(needle);
+    for (const char *p = path; *p; p++) {
+        size_t i = 0;
+        while (i < n && p[i] &&
+               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i]))
+            i++;
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+/* Return whether a CUE sheet explicitly names the BIN as one of its FILE
+ * entries.  The filename need not have the same stem as the CUE sheet. */
+static int cue_references_file(const char *cue_path, const char *bin_name) {
+    char *text = NULL;
+    size_t text_len = 0;
+    if (gz_read_file(cue_path, &text, &text_len) != 0) return 0;
+    int found = 0;
+    char *line = text;
+    if (text_len >= 3 && (unsigned char)line[0] == 0xEF &&
+        (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF)
+        line += 3;
+    while (line && *line && !found) {
+        char *next = strchr(line, '\n');
+        if (next) *next = 0;
+        gz_trim(line);
+        if (!strncasecmp(line, "FILE", 4) && isspace((unsigned char)line[4])) {
+            char *value = line + 4;
+            while (isspace((unsigned char)*value)) value++;
+            if (*value == '"') {
+                value++;
+                char *end = strchr(value, '"');
+                if (end) *end = 0;
+            } else {
+                char *end = value;
+                while (*end && !isspace((unsigned char)*end)) end++;
+                *end = 0;
+            }
+            const char *base = value;
+            for (char *p = value; *p; p++)
+                if (*p == '/' || *p == '\\') base = p + 1;
+            if (*base && !gz_strcasecmp(base, bin_name)) found = 1;
+        }
+        if (!next) break;
+        line = next + 1;
+    }
+    free(text);
+    return found;
+}
+
+/* A PS1 multi-disc release commonly contains Game.cue + Game.bin.  The cue
+ * sheet is the content passed to RetroArch; adding the bin as another game
+ * would create a duplicate and make the library ambiguous. */
+static int ps1_bin_has_cue(const char *path, const char *name) {
+    char dir[2048], base[256];
+    snprintf(dir, sizeof dir, "%s", path);
+    snprintf(base, sizeof base, "%s", name);
+    char *slash = strrchr(dir, '/');
+    if (!slash) return 0;
+    *slash = 0;
+    char *dot = strrchr(base, '.');
+    if (dot) *dot = 0;
+
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    int found = 0;
+    struct dirent *e;
+    while (!found && (e = readdir(d))) {
+        if (!has_ext(e->d_name, ".cue")) continue;
+        char cue_base[256];
+        snprintf(cue_base, sizeof cue_base, "%s", e->d_name);
+        dot = strrchr(cue_base, '.');
+        if (dot) *dot = 0;
+        if (!gz_strcasecmp(base, cue_base)) found = 1;
+        if (!found) {
+            char cue_path[2200];
+            snprintf(cue_path, sizeof cue_path, "%s/%s", dir, e->d_name);
+            if (cue_references_file(cue_path, name)) found = 1;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+static int ps1_bin_is_bios(const char *name) {
+    static const char *const prefixes[] = {
+        "scph", "sms_rom", "gg_rom", "gba_bios", "psp_bios", NULL
+    };
+    for (int i = 0; prefixes[i]; i++) {
+        if (strlen(name) >= strlen(prefixes[i]) &&
+            !strncasecmp(name, prefixes[i], strlen(prefixes[i])))
+            return 1;
+    }
+    return 0;
+}
+
 static int is_zip(const char *name) { return gz_ends_with_ci(name, ".zip"); }
+
+/* Known disc formats whose suffix alone does not identify a console.  Keep
+ * them visible as "unknown" so the user can assign the platform manually. */
+static int is_ambiguous_disc(const char *name) {
+    static const char *const exts[] = {
+        ".iso", ".img", ".cue", ".chd", ".mdf", ".toc", ".cbn",
+        ".m3u", ".ccd", NULL
+    };
+    for (int i = 0; exts[i]; i++)
+        if (has_ext(name, exts[i])) return 1;
+    return 0;
+}
 
 /* Minimalny parser ZIP: lokalizuje EOCD (PK\x05\x06), czyta offset central
  * directory i przegląda wpisy szukając .exe/.com/.bat — rozpoznaje spakowane
@@ -257,8 +378,9 @@ const char *gz_platform_group(const char *id) {
 
 /* ---- katalog specjalistyczny w ścieżce → platforma ---- */
 static const char *platform_from_path(const char *path) {
+    if (!path) return NULL;
     for (int i = 0; DIR_RULES[i].dir; i++)
-        if (strstr(path, DIR_RULES[i].dir)) return DIR_RULES[i].platform;
+        if (path_contains_ci(path, DIR_RULES[i].dir)) return DIR_RULES[i].platform;
     return NULL;
 }
 
@@ -291,10 +413,15 @@ static void add_dir_game(gz_scan_list *l, const char *path, const char *platform
 static int is_skipped_root(const char *rel) {
     static const char *const skip[] = { "Config", "Saves", "States",
                                        "Screenshots", "BIOS", NULL };
+    if (!rel || !*rel) return 0;
+    const char *slash = strchr(rel, '/');
+    size_t len = slash ? (size_t)(slash - rel) : strlen(rel);
     for (int i = 0; skip[i]; i++) {
-        size_t n = strlen(skip[i]);
-        if (!strncmp(rel, skip[i], n) && (rel[n] == 0 || rel[n] == '/'))
-            return 1;
+        if (strlen(skip[i]) != len || len >= 32) continue;
+        char root[32];
+        memcpy(root, rel, len);
+        root[len] = 0;
+        if (!gz_strcasecmp(root, skip[i])) return 1;
     }
     return 0;
 }
@@ -314,8 +441,9 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
         if (e->d_name[0] == '.') continue;
         char path[2048], nrel[1024];
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-        snprintf(nrel, sizeof nrel, "%s/%s", rel, e->d_name);
-        if (rel[0] && is_skipped_root(nrel)) continue;
+        if (rel[0]) snprintf(nrel, sizeof nrel, "%s/%s", rel, e->d_name);
+        else snprintf(nrel, sizeof nrel, "%s", e->d_name);
+        if (is_skipped_root(nrel)) continue;
 
         struct stat st;
         if (lstat(path, &st) != 0) continue;
@@ -443,6 +571,26 @@ static void scan_dir(const char *games_root, const char *dir, const char *rel,
             /* katalog platformy wygrywa nad rozszerzeniem (np. .dsk
              * w /AtariST/ to Atari ST, nie ZX Spectrum) */
             if (hint && plat && strcmp(hint, plat)) plat = hint;
+            /* Disc formats need directory context: ISO is also used by PS2
+             * and PSP, IMG by many computers, and CUE/CHD by other systems.
+             * In an explicit PS1/PSP directory they are launchable units.
+             * Raw PS1 BIN images additionally exclude BIOS files and the
+             * data half of a cue sheet, which would duplicate the game. */
+            if (!plat && hint && !strcmp(hint, "ps1") &&
+                (has_ext(e->d_name, ".cue") || has_ext(e->d_name, ".chd") ||
+                 has_ext(e->d_name, ".iso") || has_ext(e->d_name, ".img") ||
+                 has_ext(e->d_name, ".pbp") || has_ext(e->d_name, ".mdf") ||
+                 has_ext(e->d_name, ".toc") || has_ext(e->d_name, ".cbn") ||
+                 has_ext(e->d_name, ".m3u") || has_ext(e->d_name, ".ccd") ||
+                 has_ext(e->d_name, ".exe") ||
+                 (has_ext(e->d_name, ".bin") && !ps1_bin_is_bios(e->d_name) &&
+                  !ps1_bin_has_cue(path, e->d_name))))
+                plat = "ps1";
+            else if (!plat && hint && !strcmp(hint, "psp") &&
+                     (has_ext(e->d_name, ".iso") || has_ext(e->d_name, ".pbp")))
+                plat = "psp";
+            if (!plat && !hint && is_ambiguous_disc(e->d_name))
+                plat = "unknown";
             if (!plat && is_zip(e->d_name)) {
                 if (zip_looks_like_dos(path)) plat = "dos";
             } else if (!plat && !hint) {

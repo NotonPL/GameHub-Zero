@@ -12,18 +12,32 @@ if [ ! -x "$BIN" ]; then
 fi
 # Weryfikacja architektury pythonem (file bywa niedostępne — przez to
 # x86_64 trafił do wydania v0.1.0 i aplikacja nie startowała na arm64).
-python3 - "$BIN" <<'PYCHK'
+# Nie pakujemy błędnej binarki: domyślny cel to arm64, ale jawne ARCH=amd64
+# lub ARCH=armhf pozwala zbudować pakiet dla innej platformy.
+python3 - "$BIN" "$ARCH" <<'PYCHK'
 import struct, sys
-d = open(sys.argv[1], 'rb').read(20)
-if d[:4] != b'\x7fELF':
-    print("UWAGA: %s nie jest plikiem ELF" % sys.argv[1]); sys.exit(0)
+path, package_arch = sys.argv[1:3]
+expected = {'arm64': 183, 'amd64': 62, 'armhf': 40}.get(package_arch)
+if expected is None:
+    print("BŁĄD: nieznane ARCH=%s (arm64, amd64 albo armhf)" % package_arch)
+    sys.exit(1)
+try:
+    with open(path, 'rb') as f:
+        d = f.read(20)
+except OSError as e:
+    print("BŁĄD: nie można odczytać %s: %s" % (path, e))
+    sys.exit(1)
+if len(d) < 20 or d[:4] != b'\x7fELF':
+    print("BŁĄD: %s nie jest plikiem ELF" % path)
+    sys.exit(1)
 machine = struct.unpack('<H', d[18:20])[0]   # 183 = aarch64, 62 = x86-64
 names = {183: 'aarch64', 62: 'x86-64', 40: 'arm'}
-arch = names.get(machine, 'machine=%d' % machine)
-if arch != 'aarch64':
-    print("UWAGA: %s to %s — pakiet NIE zadziała na arm64 (Cardputer Zero)!" % (sys.argv[1], arch))
-else:
-    print("architektura OK: aarch64")
+actual = names.get(machine, 'machine=%d' % machine)
+if machine != expected:
+    print("BŁĄD: %s to %s, a pakiet ma być %s — przerywam" %
+          (path, actual, package_arch))
+    sys.exit(1)
+print("architektura OK: %s (%s)" % (package_arch, actual))
 PYCHK
 
 DIST="dist/gamehub-zero_${VER}_${ARCH}"
@@ -49,6 +63,25 @@ CORES_N=0
 if ls "$CORES_DIR"/*_libretro.so >/dev/null 2>&1; then
     mkdir -p "$DIST/usr/share/gamehub-zero/cores"
     cp "$CORES_DIR"/*_libretro.so "$DIST/usr/share/gamehub-zero/cores/"
+    # Nie wolno dołączyć rdzenia aarch64 do pakietu amd64 (albo odwrotnie):
+    # dpkg nie wykrywa tego konfliktu, a launcher zgłosi dopiero błąd ładowania.
+    python3 - "$ARCH" "$DIST/usr/share/gamehub-zero/cores" <<'PYCORE'
+import glob, struct, sys
+package_arch, directory = sys.argv[1:3]
+expected = {'arm64': 183, 'amd64': 62, 'armhf': 40}[package_arch]
+for path in glob.glob(directory + '/*_libretro.so'):
+    with open(path, 'rb') as f:
+        header = f.read(20)
+    if len(header) < 20 or header[:4] != b'\x7fELF':
+        print('BŁĄD: rdzeń nie jest ELF: %s' % path, file=sys.stderr)
+        sys.exit(1)
+    machine = struct.unpack('<H', header[18:20])[0]
+    if machine != expected:
+        print('BŁĄD: rdzeń %s ma architekturę ELF %d, pakiet wymaga %d' %
+              (path, machine, expected), file=sys.stderr)
+        sys.exit(1)
+print('architektura rdzeni OK dla %s' % package_arch)
+PYCORE
     chmod 755 "$DIST/usr/share/gamehub-zero/cores"/*.so
     CORES_N=$(ls "$DIST/usr/share/gamehub-zero/cores"/*_libretro.so | wc -l)
     sed -i "s/^Description:.*/& (with $CORES_N bundled libretro cores)/" "$DIST/DEBIAN/control"

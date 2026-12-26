@@ -28,6 +28,7 @@ static const struct { const char *name; gz_action act; } ACTION_NAMES[] = {
     { "f5", GZ_ACT_F5 }, { "f6", GZ_ACT_F6 }, { "f7", GZ_ACT_F7 }, { "f8", GZ_ACT_F8 },
     { "f9", GZ_ACT_F9 }, { "f10", GZ_ACT_F10 }, { "f11", GZ_ACT_F11 }, { "f12", GZ_ACT_F12 },
     { "char", GZ_ACT_CHAR }, { "quit", GZ_ACT_QUIT },
+    { "backspace", GZ_ACT_BACKSPACE },
     /* aliasy skryptów symulatora: fav/favorite = F2 (przełącz ulubione) */
     { "fav", GZ_ACT_F2 }, { "favorite", GZ_ACT_F2 },
     { NULL, GZ_ACT_NONE }
@@ -54,6 +55,7 @@ const char *gz_action_label(gz_action a) {
         case GZ_ACT_RIGHT: return "→";
         case GZ_ACT_ENTER: return "Enter";
         case GZ_ACT_BACK: return "Esc";
+        case GZ_ACT_BACKSPACE: return "Backspace";
         case GZ_ACT_MENU: return "Menu";
         case GZ_ACT_F1: return "F1";
         case GZ_ACT_F2: return "F2";
@@ -266,16 +268,21 @@ int gz_pads_off_has(const char *list, const char *path) {
 }
 
 int gz_pads_off_add(char *list, size_t n, const char *path) {
-    if (!list || !n || !path || !*path) return -1;
+    if (!list || !n || !path || !*path || !memchr(list, 0, n)) return -1;
     if (gz_pads_off_has(list, path)) return 0;
     size_t len = strlen(list);
-    if (len && list[len - 1] != ';') {
-        if (len + 1 >= n) return -1;
+    size_t path_len = strlen(path);
+    size_t separator = (len && list[len - 1] != ';') ? 1 : 0;
+    /* Najpierw sprawdzamy całość: separator + path + NUL. Nie wolno
+     * dopisać separatora, jeśli późniejsza operacja ma się nie powieść. */
+    if (len >= n || separator >= n - len) return -1;
+    size_t remaining = n - len - separator;
+    if (path_len >= remaining) return -1;
+    if (separator) {
         list[len++] = ';';
         list[len] = 0;
     }
-    if (len + strlen(path) >= n) return -1;
-    strcat(list, path);
+    memmove(list + len, path, path_len + 1);
     return 0;
 }
 
@@ -524,6 +531,67 @@ static const struct { int code; char ch; } KBD_LETTERS[] = {
     { KEY_Y, 'y' }, { KEY_Z, 'z' },
 };
 
+/* Kod evdev → znak ASCII. Używany zarówno w trybie zwykłym (dla liter
+ * bez mapowania), jak i w edytorze/wyszukarce, gdzie mapowania nawigacyjne
+ * nie mogą zasłaniać liter. */
+static int key_to_char(const gz_input *in, int key) {
+    int ch = 0;
+    for (size_t i = 0; i < sizeof KBD_LETTERS / sizeof *KBD_LETTERS; i++) {
+        if (KBD_LETTERS[i].code == key) { ch = KBD_LETTERS[i].ch; break; }
+    }
+    if (!ch) {
+        if (key >= KEY_1 && key <= KEY_9) ch = '1' + (key - KEY_1);
+        else switch (key) {
+            case KEY_0: ch = '0'; break;
+            case KEY_SPACE: ch = ' '; break;
+            case KEY_BACKSPACE: ch = '\b'; break;
+            case KEY_MINUS: ch = '-'; break;
+            case KEY_EQUAL: ch = '='; break;
+            case KEY_COMMA: ch = ','; break;
+            case KEY_DOT: ch = '.'; break;
+            case KEY_SLASH: ch = '/'; break;
+            case KEY_SEMICOLON: ch = ';'; break;
+            case KEY_APOSTROPHE: ch = '\''; break;
+            case KEY_GRAVE: ch = '`'; break;
+            case KEY_BACKSLASH: ch = '\\'; break;
+            case KEY_LEFTBRACE: ch = '['; break;
+            case KEY_RIGHTBRACE: ch = ']'; break;
+            default: break;
+        }
+    }
+    if (ch && in->shift) {
+        if (ch >= 'a' && ch <= 'z') ch = ch - 'a' + 'A';
+        else switch (key) {
+            case KEY_1: ch = '!'; break; case KEY_2: ch = '@'; break;
+            case KEY_3: ch = '#'; break; case KEY_4: ch = '$'; break;
+            case KEY_5: ch = '%'; break; case KEY_6: ch = '^'; break;
+            case KEY_7: ch = '&'; break; case KEY_8: ch = '*'; break;
+            case KEY_9: ch = '('; break; case KEY_0: ch = ')'; break;
+            case KEY_MINUS: ch = '_'; break; case KEY_EQUAL: ch = '+'; break;
+            case KEY_COMMA: ch = '<'; break; case KEY_DOT: ch = '>'; break;
+            case KEY_SLASH: ch = '?'; break; case KEY_SEMICOLON: ch = ':'; break;
+            case KEY_APOSTROPHE: ch = '"'; break; case KEY_GRAVE: ch = '~'; break;
+            case KEY_BACKSLASH: ch = '|'; break; case KEY_LEFTBRACE: ch = '{'; break;
+            case KEY_RIGHTBRACE: ch = '}'; break;
+            default: break;
+        }
+    }
+    return ch;
+}
+
+static int key_keeps_action_in_text(int key) {
+    switch (key) {
+        case KEY_ENTER: case KEY_KPENTER: case KEY_ESC: case KEY_TAB:
+        case KEY_UP: case KEY_DOWN: case KEY_LEFT: case KEY_RIGHT:
+        case KEY_F1: case KEY_F2: case KEY_F3: case KEY_F4:
+        case KEY_F5: case KEY_F6: case KEY_F7: case KEY_F8:
+        case KEY_F9: case KEY_F10: case KEY_F11: case KEY_F12:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static int read_kbd(gz_input *in, gz_input_event *out, int max) {
     if (in->fd < 0) return 0;
     struct input_event evs[32];
@@ -549,31 +617,14 @@ static int read_kbd(gz_input *in, gz_input_event *out, int max) {
         GZ_DEBUG("input: evdev key code=%d val=%d", key, e->value);
 
         gz_action act = key_to_action(in, key);
+        if (in->text_input && !key_keeps_action_in_text(key))
+            act = GZ_ACT_NONE;
 
-        /* litery/cyfry → CHAR (z obsługą Shift dla liter) */
-        if (act == GZ_ACT_NONE) {
-            int ch = 0;
-            for (size_t li = 0; li < sizeof KBD_LETTERS / sizeof *KBD_LETTERS; li++)
-                if (KBD_LETTERS[li].code == key) { ch = KBD_LETTERS[li].ch; break; }
-            if (ch && in->shift) ch = ch - 'a' + 'A';
-            else if (!ch) {
-                if (key >= KEY_1 && key <= KEY_9) ch = '1' + (key - KEY_1);
-                else if (key == KEY_0) ch = '0';
-                else if (key == KEY_MINUS) ch = '-';
-                else if (key == KEY_EQUAL) ch = '=';
-                else if (key == KEY_COMMA) ch = ',';
-                else if (key == KEY_DOT) ch = '.';
-                else if (key == KEY_SLASH) ch = '/';
-                else if (key == KEY_SEMICOLON) ch = ';';
-                else if (key == KEY_APOSTROPHE) ch = '\'';
-                else if (key == KEY_GRAVE) ch = '`';
-                else if (key == KEY_BACKSLASH) ch = '\\';
-                else if (key == KEY_LEFTBRACE) ch = '[';
-                else if (key == KEY_RIGHTBRACE) ch = ']';
-            }
-            if (!ch) continue;
-            /* zdarzenie dopiero gdy jest co zwrócić — wcześniej got++ rosło
-             * też dla pustych zdarzeń (out zawierał „dziury") */
+        /* W edytorze/wyszukarce znaki mają pierwszeństwo przed akcjami,
+         * inaczej Space=Enter i F/X/Z/C blokują pisanie. Enter, Esc, Tab
+         * i strzałki nadal są akcjami nawigacyjnymi. */
+        int ch = key_to_char(in, key);
+        if (act == GZ_ACT_NONE && ch && ch != '\b') {
             gz_input_event *o = &out[got++];
             memset(o, 0, sizeof *o);
             o->act = GZ_ACT_CHAR;
@@ -582,6 +633,15 @@ static int read_kbd(gz_input *in, gz_input_event *out, int max) {
             o->repeat = repeat;
             continue;
         }
+        if (in->text_input && ch == '\b') {
+            gz_input_event *o = &out[got++];
+            memset(o, 0, sizeof *o);
+            o->act = GZ_ACT_BACKSPACE;
+            o->pressed = 1;
+            o->repeat = repeat;
+            continue;
+        }
+        if (act == GZ_ACT_NONE) continue;
         gz_input_event *o = &out[got++];
         memset(o, 0, sizeof *o);
         o->act = act;
@@ -718,7 +778,22 @@ int gz_input_keycode_from_name(const char *name) {
         { "KEY_S", KEY_S }, { "KEY_T", KEY_T }, { "KEY_U", KEY_U },
         { "KEY_V", KEY_V }, { "KEY_W", KEY_W }, { "KEY_X", KEY_X },
         { "KEY_Y", KEY_Y }, { "KEY_Z", KEY_Z },
+        { "KEY_0", KEY_0 }, { "KEY_1", KEY_1 }, { "KEY_2", KEY_2 },
+        { "KEY_3", KEY_3 }, { "KEY_4", KEY_4 }, { "KEY_5", KEY_5 },
+        { "KEY_6", KEY_6 }, { "KEY_7", KEY_7 }, { "KEY_8", KEY_8 },
+        { "KEY_9", KEY_9 },
+        { "KEY_MINUS", KEY_MINUS }, { "KEY_EQUAL", KEY_EQUAL },
+        { "KEY_COMMA", KEY_COMMA }, { "KEY_DOT", KEY_DOT },
+        { "KEY_SLASH", KEY_SLASH }, { "KEY_SEMICOLON", KEY_SEMICOLON },
+        { "KEY_APOSTROPHE", KEY_APOSTROPHE }, { "KEY_GRAVE", KEY_GRAVE },
+        { "KEY_BACKSLASH", KEY_BACKSLASH }, { "KEY_LEFTBRACE", KEY_LEFTBRACE },
+        { "KEY_RIGHTBRACE", KEY_RIGHTBRACE },
         { "KEY_LEFTSHIFT", KEY_LEFTSHIFT }, { "KEY_RIGHTSHIFT", KEY_RIGHTSHIFT },
+        { "KEY_LEFTCTRL", KEY_LEFTCTRL }, { "KEY_RIGHTCTRL", KEY_RIGHTCTRL },
+        { "KEY_LEFTALT", KEY_LEFTALT }, { "KEY_RIGHTALT", KEY_RIGHTALT },
+        { "KEY_DELETE", KEY_DELETE }, { "KEY_INSERT", KEY_INSERT },
+        { "KEY_HOME", KEY_HOME }, { "KEY_END", KEY_END },
+        { "KEY_PAGEUP", KEY_PAGEUP }, { "KEY_PAGEDOWN", KEY_PAGEDOWN },
         { NULL, -1 }
     };
     for (int i = 0; TAB[i].n; i++)
@@ -727,17 +802,22 @@ int gz_input_keycode_from_name(const char *name) {
 }
 
 int gz_input_save_keymap(const gz_input *in, const char *path) {
-    /* zapis w formacie akcja → KEY_* */
+    if (!in || !path) return -1;
+    /* Zapisujemy klawisz → akcja, a nie odwrotnie. Wiele klawiszy może
+     * mieć tę samą akcję (np. strzałki i F/X/Z/C), a stary format
+     * akcja → klawisz bezpowrotnie nadpisywałby takie mapowania. Loader
+     * obsługuje oba formaty, więc stare pliki nadal działają. */
     gz_json *j = gz_json_new_obj();
     for (int key = 0; key < 768; key++) {
         gz_action a = (gz_action)in->map[key];
-        if (a == GZ_ACT_NONE || a == GZ_ACT_QUIT) continue; /* Q=exit wycofane */
+        if (a == GZ_ACT_NONE || a == GZ_ACT_QUIT) continue;
         char kn[32];
         if (gz_input_keyname_from_code(key, kn, sizeof kn) == 0)
-            gz_json_obj_set(j, gz_action_name(a), gz_json_new_str(kn));
+            gz_json_obj_set(j, kn, gz_json_new_str(gz_action_name(a)));
     }
     char *text = gz_json_stringify(j, 1);
     gz_json_free(j);
+    if (!text) return -1;
     int rc = gz_write_file(path, text, strlen(text));
     free(text);
     return rc;
@@ -754,7 +834,32 @@ int gz_input_keyname_from_code(int code, char *out, size_t outsz) {
         { "KEY_F4", KEY_F4 }, { "KEY_F5", KEY_F5 }, { "KEY_F6", KEY_F6 },
         { "KEY_F7", KEY_F7 }, { "KEY_F8", KEY_F8 }, { "KEY_F9", KEY_F9 },
         { "KEY_F10", KEY_F10 }, { "KEY_F11", KEY_F11 }, { "KEY_F12", KEY_F12 },
-        { "KEY_Q", KEY_Q }, { NULL, -1 }
+        { "KEY_A", KEY_A }, { "KEY_B", KEY_B }, { "KEY_C", KEY_C },
+        { "KEY_D", KEY_D }, { "KEY_E", KEY_E }, { "KEY_F", KEY_F },
+        { "KEY_G", KEY_G }, { "KEY_H", KEY_H }, { "KEY_I", KEY_I },
+        { "KEY_J", KEY_J }, { "KEY_K", KEY_K }, { "KEY_L", KEY_L },
+        { "KEY_M", KEY_M }, { "KEY_N", KEY_N }, { "KEY_O", KEY_O },
+        { "KEY_P", KEY_P }, { "KEY_Q", KEY_Q }, { "KEY_R", KEY_R },
+        { "KEY_S", KEY_S }, { "KEY_T", KEY_T }, { "KEY_U", KEY_U },
+        { "KEY_V", KEY_V }, { "KEY_W", KEY_W }, { "KEY_X", KEY_X },
+        { "KEY_Y", KEY_Y }, { "KEY_Z", KEY_Z },
+        { "KEY_0", KEY_0 }, { "KEY_1", KEY_1 }, { "KEY_2", KEY_2 },
+        { "KEY_3", KEY_3 }, { "KEY_4", KEY_4 }, { "KEY_5", KEY_5 },
+        { "KEY_6", KEY_6 }, { "KEY_7", KEY_7 }, { "KEY_8", KEY_8 },
+        { "KEY_9", KEY_9 },
+        { "KEY_MINUS", KEY_MINUS }, { "KEY_EQUAL", KEY_EQUAL },
+        { "KEY_COMMA", KEY_COMMA }, { "KEY_DOT", KEY_DOT },
+        { "KEY_SLASH", KEY_SLASH }, { "KEY_SEMICOLON", KEY_SEMICOLON },
+        { "KEY_APOSTROPHE", KEY_APOSTROPHE }, { "KEY_GRAVE", KEY_GRAVE },
+        { "KEY_BACKSLASH", KEY_BACKSLASH }, { "KEY_LEFTBRACE", KEY_LEFTBRACE },
+        { "KEY_RIGHTBRACE", KEY_RIGHTBRACE },
+        { "KEY_LEFTSHIFT", KEY_LEFTSHIFT }, { "KEY_RIGHTSHIFT", KEY_RIGHTSHIFT },
+        { "KEY_LEFTCTRL", KEY_LEFTCTRL }, { "KEY_RIGHTCTRL", KEY_RIGHTCTRL },
+        { "KEY_LEFTALT", KEY_LEFTALT }, { "KEY_RIGHTALT", KEY_RIGHTALT },
+        { "KEY_DELETE", KEY_DELETE }, { "KEY_INSERT", KEY_INSERT },
+        { "KEY_HOME", KEY_HOME }, { "KEY_END", KEY_END },
+        { "KEY_PAGEUP", KEY_PAGEUP }, { "KEY_PAGEDOWN", KEY_PAGEDOWN },
+        { NULL, -1 }
     };
     for (int i = 0; REV[i].n; i++)
         if (REV[i].c == code) { snprintf(out, outsz, "%s", REV[i].n); return 0; }

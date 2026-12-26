@@ -11,6 +11,7 @@
 #include "core/gz_update.h"
 #include "core/gz_uninstall.h"
 #include "core/gz_doctor.h"
+#include "core/gz_util.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -169,6 +170,11 @@ static int run_live(gz_app *a) {
         for (int k = 0; k < npad_fds; k++)
             if (pr > 0 && (fds[idx_pads[k]].revents & POLLIN)) in_ready = 1;
         if (in_ready) {
+            /* W edytorze i wyszukiwarce litery/cyfry/spacja są tekstem,
+             * nie akcjami. Tryb jest wyliczany na bieżąco, więc Esc i
+             * Enter automatycznie przywracają normalną nawigację. */
+            a->input.text_input = (a->screen == SCR_TEXTEDIT) ||
+                (a->screen == SCR_KEYBINDS && a->kb_search_on);
             gz_input_event evs[16];
             int n = gz_input_read(&a->input, evs, 16);
             for (int i = 0; i < n; i++) gz_app_key(a, &evs[i]);
@@ -299,9 +305,9 @@ static int run_bench(void) {
            "                + emulator load dominates — see docs/emulators.md)\n");
     gz_app_free(&a);
     if (own_home) {
-        char cmd[600];
-        snprintf(cmd, sizeof cmd, "rm -rf %s", home);
-        if (system(cmd) != 0) { /* sprzątanie niekrytyczne */ }
+        /* home pochodzi z mkdtemp, ale nadal nie używamy powłoki do rm. */
+        char *v[] = { "rm", "-rf", home, NULL };
+        if (gz_run_argv(v) != 0) { /* sprzątanie niekrytyczne */ }
         unsetenv("GAMEHUB_HOME");
     }
     return 0;
