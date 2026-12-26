@@ -6,8 +6,8 @@
   <a href="../../actions/workflows/ci.yml"><img src="https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="Licencja: MIT"></a>
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/NotonPL/GameHub-Zero" alt="Wydanie"></a>
-  <img src="https://img.shields.io/badge/testy-524%20OK-brightgreen.svg" alt="Testy: 524 OK">
-  <img src="https://img.shields.io/badge/platforma-arm64-blue.svg" alt="Platforma: arm64">
+  <img src="https://img.shields.io/badge/testy-775%20OK-brightgreen.svg" alt="Testy: 775 OK">
+  <img src="https://img.shields.io/badge/platformy-arm64%20%2B%20amd64-blue.svg" alt="Platformy: arm64 i amd64">
 </p>
 
 <p align="center">
@@ -73,6 +73,10 @@ sudo gamehub-zero --update         # pobiera najnowsze wydanie, weryfikuje sha25
 sudo gamehub-zero --update-check   # tylko sprawdza, czy jest coś nowego
 ```
 
+Wydania zawierają pakiety **arm64** (Cardputer Zero) i **amd64** (Debian/x86-64);
+aktualizator automatycznie wybiera architekturę. Zapytania sieciowe mają
+twardy limit czasu i zgłaszają timeout zamiast zawieszać się bez końca.
+
 Masz wersję starszą niż 0.2.3 i powłoka pisze `gamehub-zero: nie znaleziono
 polecenia`? Binarka leżała tylko w `/usr/share/APPLaunch/bin/` — wywołaj ją
 raz pełną ścieżką (przy okazji zainstaluje się komenda `gamehub-zero`):
@@ -84,7 +88,7 @@ sudo /usr/share/APPLaunch/bin/gamehub-zero --update
 Albo zainstaluj ponownie jedną komendą (działa z każdej wersji):
 
 ```sh
-curl -fsSL https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb -o /tmp/gz.deb && sudo dpkg -i --ignore-missing /tmp/gz.deb
+curl -fsSL https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb -o /tmp/gz.deb && sudo dpkg -i /tmp/gz.deb
 ```
 
 To jedyna funkcja sieciowa aplikacji i nigdy nie działa sama z siebie.
@@ -182,7 +186,8 @@ i japońsku (znaki CJK wbudowane, bez fontów systemowych):
 
 | Platformy | Na czym działa | Instalujesz |
 |---|---|---|
-| NES, SNES, GB, GBC, GBA, N64, SMS, GG, Mega Drive, PS1, Amiga | RetroArch + dołączone rdzenie | `retroarch` |
+| NES, SNES, GB, GBC, GBA, SMS, GG, Mega Drive, PS1 | RetroArch + dołączone rdzenie | `retroarch` |
+| N64, Amiga, C64, ZX Spectrum, Atari ST/2600 | Mupen64Plus, FS-UAE, VICE, Fuse, Hatari, Stella (albo rdzenie libretro) | `scripts/install_emulators.sh` |
 | DOS (pliki, foldery, `.zip`) | DOSBox / DOSBox Staging / DOSBox-X | `dosbox` |
 | Przygodówki | ScummVM (szukany w PATH, `/usr/games`, snap, flatpak, `~/.local/bin`) | `scummvm` |
 | Linux aarch64 | sama gra | — |
@@ -196,7 +201,7 @@ Szczegóły, uwagi per platforma i polityka BIOS-ów: [docs/emulators.md](docs/e
 src/core/        silnik: skaner, biblioteka, config, backendy, wejście, i18n, aktualizacja
 src/ui/          interfejs: ekrany, renderer, wbudowane fonty (z podzbiorem CJK), splash
 src/main.c       punkt wejścia: --sim, --check, --bench, --update
-tests/           524 asercje jednostkowe (make test)
+tests/           asercje jednostkowe i integracyjne (make test)
 scripts/         budowanie i wydania (pakiet .deb, budowa rdzeni, generator fontu CJK, symulator)
 docs/            przewodnik emulatorów, architektura, audyt, lista platform, zrzuty
 packaging/       wpis .desktop i ikona dla APPLaunch
@@ -229,7 +234,8 @@ CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh   # złożenie .d
 ```
 
 Build to czysty C99 bez bibliotek zewnętrznych — sqlite i fonty są w repo.
-CI uruchamia testy, buduje pakiet arm64 i dołącza go do wydań.
+CI uruchamia testy; wydania budują i dołączają pakiety arm64 oraz amd64
+z rdzeniami libretro dopasowanymi do architektury.
 
 ## Dokumentacja
 

@@ -6,8 +6,8 @@
   <a href="../../actions/workflows/ci.yml"><img src="https://github.com/NotonPL/GameHub-Zero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT"></a>
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/NotonPL/GameHub-Zero" alt="Release"></a>
-  <img src="https://img.shields.io/badge/tests-524%20OK-brightgreen.svg" alt="Tests: 524 OK">
-  <img src="https://img.shields.io/badge/platform-arm64-blue.svg" alt="Platform: arm64">
+  <img src="https://img.shields.io/badge/tests-775%20OK-brightgreen.svg" alt="Tests: 775 OK">
+  <img src="https://img.shields.io/badge/platforms-arm64%20%2B%20amd64-blue.svg" alt="Platforms: arm64 and amd64">
 </p>
 
 <p align="center">
@@ -72,6 +72,10 @@ sudo gamehub-zero --update         # downloads the latest release, verifies sha2
 sudo gamehub-zero --update-check   # just check whether something new is available
 ```
 
+Releases contain both **arm64** (Cardputer Zero) and **amd64** (Debian/x86-64)
+packages; the updater selects the architecture automatically. Network requests
+have hard time limits and report a timeout instead of hanging indefinitely.
+
 Installed a version older than 0.2.3 and the shell says `gamehub-zero: command
 not found`? The binary used to live only in `/usr/share/APPLaunch/bin/` —
 call it by its full path once (it will install the `gamehub-zero` command):
@@ -83,7 +87,7 @@ sudo /usr/share/APPLaunch/bin/gamehub-zero --update
 Or reinstall in one line (works from any version):
 
 ```sh
-curl -fsSL https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb -o /tmp/gz.deb && sudo dpkg -i --ignore-missing /tmp/gz.deb
+curl -fsSL https://github.com/NotonPL/GameHub-Zero/releases/latest/download/gamehub-zero_arm64.deb -o /tmp/gz.deb && sudo dpkg -i /tmp/gz.deb
 ```
 
 This is the only network feature in the app and it never runs on its own.
@@ -181,7 +185,8 @@ Japanese (CJK glyphs are built in, no system fonts needed):
 
 | Platforms | Runs on | You install |
 |---|---|---|
-| NES, SNES, GB, GBC, GBA, N64, SMS, GG, Mega Drive, PS1, Amiga | RetroArch + bundled cores | `retroarch` |
+| NES, SNES, GB, GBC, GBA, SMS, GG, Mega Drive, PS1 | RetroArch + bundled cores | `retroarch` |
+| N64, Amiga, C64, ZX Spectrum, Atari ST/2600 | Mupen64Plus, FS-UAE, VICE, Fuse, Hatari, Stella (or libretro cores) | `scripts/install_emulators.sh` |
 | DOS (files, folders, `.zip`) | DOSBox / DOSBox Staging / DOSBox-X | `dosbox` |
 | Adventure games | ScummVM (found in PATH, `/usr/games`, snap, flatpak, `~/.local/bin`) | `scummvm` |
 | Linux aarch64 | the game itself | — |
@@ -195,7 +200,7 @@ Details, per-platform notes and BIOS policy: [docs/emulators.md](docs/emulators.
 src/core/        launcher engine: scanner, library, config, backends, input, i18n, self-update
 src/ui/          interface: screens, renderer, built-in fonts (incl. CJK subset), splash
 src/main.c       entry point: --sim, --check, --bench, --update
-tests/           524 unit assertions (make test)
+tests/           unit and integration assertions (make test)
 scripts/         build & release helpers (deb packaging, core builds, CJK font generator, simulator)
 docs/            emulator guide, architecture, audit, platform checklist, screenshots
 packaging/       .desktop entry and icon for APPLaunch
@@ -228,8 +233,8 @@ CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh   # assemble the 
 ```
 
 The build is plain C99 with no external libraries — sqlite and the fonts are
-vendored. CI runs the tests, cross-builds the arm64 package and attaches it
-to releases.
+vendored. CI runs the tests; releases build and attach both arm64 and amd64
+packages, with architecture-matched libretro cores.
 
 ## Documentation
 

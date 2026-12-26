@@ -70,7 +70,7 @@ gz_json *gz_config_defaults(void) {
     gz_json_obj_set(cores, "a2600", gz_json_new_str("stella_libretro"));
     gz_json_obj_set(cores, "a7800", gz_json_new_str("prosystem_libretro"));
     gz_json_obj_set(cores, "lynx", gz_json_new_str("handy_libretro"));
-    gz_json_obj_set(cores, "ws", gz_json_new_str("mednafen_ws_libretro"));
+    gz_json_obj_set(cores, "ws", gz_json_new_str("mednafen_wswan_libretro"));
     gz_json_obj_set(cores, "ngp", gz_json_new_str("race_libretro"));
 
     gz_json *back = gz_json_new_obj();

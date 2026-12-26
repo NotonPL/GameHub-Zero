@@ -30,10 +30,10 @@ static void add_recursive(gz_watch *w, const char *dir, const char *rel, int dep
         if (e->d_name[0] == '.') continue;
         char path[1024], nrel[768];
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-        snprintf(nrel, sizeof nrel, rel[0] ? "%s/%s" : "%s", rel, e->d_name);
+        if (rel[0]) snprintf(nrel, sizeof nrel, "%s/%s", rel, e->d_name);
+        else snprintf(nrel, sizeof nrel, "%s", e->d_name);
         if (!gz_is_dir(path)) continue;
-        if (rel[0] && gz_scan_skipped(nrel)) continue;
-        if (!rel[0] && gz_scan_skipped(e->d_name)) continue;
+        if (gz_scan_skipped(nrel)) continue;
         add_recursive(w, path, nrel, depth + 1);
     }
     closedir(d);

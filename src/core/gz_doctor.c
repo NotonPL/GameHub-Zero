@@ -32,6 +32,35 @@ static void sec(const char *title) {
     printf("\n== %s ==\n", title);
 }
 
+/* command -v bez powłoki: szukamy wykonywalnego pliku w PATH. */
+static int command_available(const char *name) {
+    const char *path = getenv("PATH");
+    if (!name || !*name || !path) return 0;
+    const char *p = path;
+    for (;;) {
+        const char *colon = strchr(p, ':');
+        size_t len = colon ? (size_t)(colon - p) : strlen(p);
+        char dir[1024], candidate[2048];
+        if (len == 0) snprintf(dir, sizeof dir, ".");
+        else if (len < sizeof dir) {
+            memcpy(dir, p, len);
+            dir[len] = 0;
+        } else {
+            dir[0] = 0;
+        }
+        if (dir[0]) {
+            int w = snprintf(candidate, sizeof candidate, "%s/%s", dir, name);
+            struct stat st;
+            if (w > 0 && (size_t)w < sizeof candidate && access(candidate, X_OK) == 0 &&
+                stat(candidate, &st) == 0 && S_ISREG(st.st_mode))
+                return 1;
+        }
+        if (!colon) break;
+        p = colon + 1;
+    }
+    return 0;
+}
+
 /* status pliku/katalogu + uprawnienia */
 static void show_path(const char *label, const char *path) {
     struct stat st;
@@ -87,8 +116,8 @@ int gz_doctor_run(void) {
            getuid() == 0 ? "  [ROOT! launcher przez sudo szuka gier w /root/Games!]"
                          : "");
     if (getuid() == 0) {
-        printf("  %s", T("UWAGA: uruchomiłeś diagnostykę przez sudo/root — zwykły launcher\n"
-                        "  działa jako zwykły użytkownik i ma INNY katalog domowy.\n",
+        printf("  %s", T("WARNING: you ran diagnostics as sudo/root — the normal launcher\n"
+                        "  runs as a regular user and has a DIFFERENT home directory.\n",
                         "UWAGA: uruchomiłeś diagnostykę przez sudo/root — zwykły launcher\n"
                         "  działa jako zwykły użytkownik i ma INNY katalog domowy.\n"));
         g_problems++;
@@ -106,7 +135,7 @@ int gz_doctor_run(void) {
     gz_paths paths;
     int prc = gz_paths_init(&paths);
     if (prc != 0) {
-        printf("  %s", T("BŁĄD: nie mogę ustalić $HOME — launcher nie wystartuje.\n",
+        printf("  %s", T("ERROR: cannot determine $HOME — the launcher will not start.\n",
                         "BŁĄD: nie mogę ustalić $HOME — launcher nie wystartuje.\n"));
         return 1;
     }
@@ -122,7 +151,7 @@ int gz_doctor_run(void) {
     snprintf(cfgpath, sizeof cfgpath, "%s/config.json", paths.config);
     struct stat st;
     if (stat(cfgpath, &st) != 0) {
-        printf("  %s", T("brak config.json — użyte zostaną ustawienia domyślne (to OK)\n",
+        printf("  %s", T("config.json is missing — default settings will be used (this is OK)\n",
                         "brak config.json — użyte zostaną ustawienia domyślne (to OK)\n"));
     } else {
         gz_config cfg;
@@ -134,10 +163,10 @@ int gz_doctor_run(void) {
             printf("  scan_on_start:%s\n", gz_config_str(&cfg, "scan_on_start", "(brak → tak)"));
             printf("  games_path:   %s\n", gp[0] ? gp : "(brak → ~/Games — OK)");
             if (gp[0] && strcmp(gp, paths.games) != 0) {
-                printf("  %s", T("UWAGA: games_path w config wskazuje INNY katalog niż\n"
-                                "  domyślny ~/Games — jeśli gry masz w ~/Games, launcher\n"
-                                "  ich NIE widzi! Napraw: w Ustawieniach ustaw ścieżkę gier\n"
-                                "  na domyślną albo popraw config.json.\n",
+                printf("  %s", T("WARNING: games_path in config points to a DIFFERENT directory than\n"
+                                "  the default ~/Games — if your games are in ~/Games, the launcher\n"
+                                "  will NOT see them! Fix: in Settings set the game path to the default\n"
+                                "  or correct config.json.\n",
                                 "UWAGA: games_path w config wskazuje INNY katalog niż\n"
                                 "  domyślny ~/Games — jeśli gry masz w ~/Games, launcher\n"
                                 "  ich NIE widzi! Napraw: w Ustawieniach ustaw ścieżkę gier\n"
@@ -147,9 +176,9 @@ int gz_doctor_run(void) {
             gz_config_free(&cfg);
         } else {
             printf("  ");
-            printf(T("UWAGA: config.json jest USZKODZONY — launcher użyje\n"
-                     "  ustawień domyślnych. Napraw: Ustawienia → Zapisz config\n"
-                     "  albo usuń plik: %s\n",
+            printf(T("WARNING: config.json is CORRUPT — the launcher will use\n"
+                     "  default settings. Fix: Settings → Save config\n"
+                     "  or delete the file: %s\n",
                      "UWAGA: config.json jest USZKODZONY — launcher użyje\n"
                      "  ustawień domyślnych. Napraw: Ustawienia → Zapisz config\n"
                      "  albo usuń plik: %s\n"), cfgpath);
@@ -162,7 +191,7 @@ int gz_doctor_run(void) {
     int files = 0, dirs = 0;
     DIR *gd = opendir(paths.games);
     if (!gd) {
-        printf("  %s", T("BŁĄD: nie mogę otworzyć katalogu gier!\n",
+        printf("  %s", T("ERROR: cannot open the games directory!\n",
                         "BŁĄD: nie mogę otworzyć katalogu gier!\n"));
         g_problems++;
     } else {
@@ -170,9 +199,9 @@ int gz_doctor_run(void) {
         show_tree(paths.games, 0, &files, &dirs);
         printf("  razem: %d plików, %d katalogów\n", files, dirs);
         if (files == 0) {
-            printf("  %s", T("UWAGA: katalog gier jest PUSTY — nie ma czego wykrywać.\n"
-                            "  Wrzuć gry do podkatalogów ~/Games/<platforma>/\n"
-                            "  (np. ~/Games/Nintendo/NES/, ~/Games/DOS/).\n",
+            printf("  %s", T("WARNING: the games directory is EMPTY — there is nothing to detect.\n"
+                            "  Put games in subdirectories ~/Games/<platform>/\n"
+                            "  (e.g. ~/Games/Nintendo/NES/, ~/Games/DOS/).\n",
                             "UWAGA: katalog gier jest PUSTY — nie ma czego wykrywać.\n"
                             "  Wrzuć gry do podkatalogów ~/Games/<platforma>/\n"
                             "  (np. ~/Games/Nintendo/NES/, ~/Games/DOS/).\n"));
@@ -207,7 +236,7 @@ int gz_doctor_run(void) {
         }
         gz_library_close(lib);
     } else {
-        printf("  %s", T("BŁĄD: nie mogę otworzyć bazy!\n",
+        printf("  %s", T("ERROR: cannot open the database!\n",
                         "BŁĄD: nie mogę otworzyć bazy!\n"));
         g_problems++;
     }
@@ -219,15 +248,15 @@ int gz_doctor_run(void) {
             printf("    [%s] %s  (%s)\n", sl.items[i].platform,
                    sl.items[i].name, sl.items[i].path);
         if (sl.len == 0) {
-            printf("  %s", T("UWAGA: skan nie znajduje ŻADNYCH gier — sprawdź układ\n"
-                            "  katalogów powyżej i czy pliki mają znane rozszerzenia.\n",
+            printf("  %s", T("WARNING: scan found NO games — check the layout\n"
+                            "  of the directories above and whether files have known extensions.\n",
                             "UWAGA: skan nie znajduje ŻADNYCH gier — sprawdź układ\n"
                             "  katalogów powyżej i czy pliki mają znane rozszerzenia.\n"));
             g_problems++;
         }
         gz_scan_list_free(&sl);
     } else {
-        printf("  %s", T("BŁĄD: skan nie wystartował!\n",
+        printf("  %s", T("ERROR: scan could not start!\n",
                         "BŁĄD: skan nie wystartował!\n"));
         g_problems++;
     }
@@ -236,11 +265,11 @@ int gz_doctor_run(void) {
     sec(T("network (for --update)", "sieć (dla --update)"));
     printf("  curl:        ");
     fflush(stdout);
-    if (system("command -v curl >/dev/null 2>&1") == 0) printf("jest\n");
+    if (command_available("curl")) printf("jest\n");
     else { printf("BRAK\n"); }
     printf("  wget:        ");
     fflush(stdout);
-    if (system("command -v wget >/dev/null 2>&1") == 0) printf("jest\n");
+    if (command_available("wget")) printf("jest\n");
     else { printf("BRAK\n"); }
     printf("  test GitHub: ");
     fflush(stdout);
@@ -271,7 +300,7 @@ int gz_doctor_run(void) {
         snprintf(lpath, sizeof lpath, "%s/logs", paths.data);
         DIR *ld = opendir(lpath);
         if (!ld) {
-            printf("  %s", T("(brak katalogu logów — launcher jeszcze nie pisał)\n",
+            printf("  %s", T("(no log directory — the launcher has not written any yet)\n",
                             "(brak katalogu logów — launcher jeszcze nie pisał)\n"));
         } else {
             /* najnowszy plik gamehub-*.log */
@@ -288,7 +317,7 @@ int gz_doctor_run(void) {
             }
             closedir(ld);
             if (!best[0]) {
-                printf("  %s", T("(brak plików logów)\n", "(brak plików logów)\n"));
+                printf("  %s", T("(no log files)\n", "(brak plików logów)\n"));
             } else {
                 printf("  %s\n", best);
                 FILE *f = fopen(best, "r");
@@ -313,13 +342,13 @@ int gz_doctor_run(void) {
     /* --- podsumowanie --- */
     sec(T("summary", "podsumowanie"));
     if (g_problems == 0) {
-        printf("  %s", T("Nie znaleziono problemów. Jeśli gry nadal się nie wykrywają,\n"
-                        "  wklej CAŁY ten raport przy zgłoszeniu błędu.\n",
+        printf("  %s", T("No problems found. If games are still not detected,\n"
+                        "  paste the ENTIRE report when filing a bug.\n",
                         "Nie znaleziono problemów. Jeśli gry nadal się nie wykrywają,\n"
                         "  wklej CAŁY ten raport przy zgłoszeniu błędu.\n"));
     } else {
-        printf("  %s", T("Znaleziono problemy (powyżej, oznaczone UWAGA/BŁĄD).\n"
-                        "  Wklej CAŁY ten raport przy zgłoszeniu błędu.\n",
+        printf("  %s", T("Problems found (above, marked WARNING/ERROR).\n"
+                        "  Paste the ENTIRE report when filing a bug.\n",
                         "Znaleziono problemy (powyżej, oznaczone UWAGA/BŁĄD).\n"
                         "  Wklej CAŁY ten raport przy zgłoszeniu błędu.\n"));
     }

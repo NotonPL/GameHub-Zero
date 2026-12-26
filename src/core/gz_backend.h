@@ -31,6 +31,10 @@ size_t      gz_backend_count(void);
 gz_backend *gz_backend_at(size_t i);
 gz_backend *gz_backend_by_id(const char *id);
 
+/* Czy ten backend jest wbudowanym RetroArch wymagającym rdzenia libretro?
+ * Custom JSON o id "retroarch" może mieć własny argv i nie potrzebuje -L. */
+int gz_backend_requires_core(const gz_backend *b);
+
 /* Detekcja: PATH + warianty + krótki probe wersji. */
 int gz_backend_probe_all(void);
 

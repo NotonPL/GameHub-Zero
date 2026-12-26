@@ -6,6 +6,7 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <limits.h>
 
 /* ---------------- construction ---------------- */
 
@@ -110,7 +111,14 @@ double gz_json_num(const gz_json *j, double def) {
 
 int gz_json_int(const gz_json *j, int def) {
     if (!j) return def;
-    if (j->type == GZ_JSON_NUM) return (int)j->num;
+    if (j->type == GZ_JSON_NUM) {
+        /* Konwersja double → int poza zakresem jest UB. Nie zgadujemy
+         * wartości z uszkodzonego configu — zwracamy domyślną. */
+        if (!isfinite(j->num) || j->num < (double)INT_MIN ||
+            j->num > (double)INT_MAX)
+            return def;
+        return (int)j->num;
+    }
     if (j->type == GZ_JSON_BOOL) return j->bval;
     return def;
 }
@@ -147,6 +155,77 @@ static void skip_ws(parser *p) {
 
 static int parse_value(parser *p, gz_json **out);
 
+static int parse_hex4(parser *p, unsigned *out) {
+    if (p->pos + 4 > p->len) { perr(p, "bad \\u"); return -1; }
+    unsigned cp = 0;
+    for (int i = 0; i < 4; i++) {
+        char h = p->s[p->pos + i];
+        cp <<= 4;
+        if (h >= '0' && h <= '9') cp |= (unsigned)(h - '0');
+        else if (h >= 'a' && h <= 'f') cp |= (unsigned)(h - 'a' + 10);
+        else if (h >= 'A' && h <= 'F') cp |= (unsigned)(h - 'A' + 10);
+        else { perr(p, "bad \\u hex"); return -1; }
+    }
+    p->pos += 4;
+    *out = cp;
+    return 0;
+}
+
+static int append_codepoint(gz_buf *b, unsigned cp) {
+    /* C-string nie może przechowywać U+0000; surrogate nie są skalarami
+     * Unicode i nie wolno ich wypisywać jako osobnych sekwencji UTF-8. */
+    if (cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+        return -1;
+    char t[4];
+    size_t n;
+    if (cp < 0x80) {
+        t[0] = (char)cp; n = 1;
+    } else if (cp < 0x800) {
+        t[0] = (char)(0xC0 | (cp >> 6));
+        t[1] = (char)(0x80 | (cp & 0x3F)); n = 2;
+    } else if (cp < 0x10000) {
+        t[0] = (char)(0xE0 | (cp >> 12));
+        t[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        t[2] = (char)(0x80 | (cp & 0x3F)); n = 3;
+    } else {
+        t[0] = (char)(0xF0 | (cp >> 18));
+        t[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        t[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        t[3] = (char)(0x80 | (cp & 0x3F)); n = 4;
+    }
+    gz_buf_append(b, t, n);
+    return 0;
+}
+
+static int parse_unicode_escape(parser *p, gz_buf *b) {
+    unsigned cp;
+    if (parse_hex4(p, &cp) != 0) return -1;
+    if (cp >= 0xD800 && cp <= 0xDBFF) {
+        /* Wysoki surrogate musi być połączony z natychmiastowym niskim. */
+        if (p->pos + 2 > p->len || p->s[p->pos] != '\\' ||
+            p->s[p->pos + 1] != 'u') {
+            perr(p, "missing low surrogate");
+            return -1;
+        }
+        p->pos += 2;
+        unsigned low;
+        if (parse_hex4(p, &low) != 0) return -1;
+        if (low < 0xDC00 || low > 0xDFFF) {
+            perr(p, "invalid low surrogate");
+            return -1;
+        }
+        cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+        perr(p, "unexpected low surrogate");
+        return -1;
+    }
+    if (append_codepoint(b, cp) != 0) {
+        perr(p, "invalid Unicode scalar");
+        return -1;
+    }
+    return 0;
+}
+
 static int parse_string_raw(parser *p, char **out) {
     if (p->pos >= p->len || p->s[p->pos] != '"') { perr(p, "expected string"); return -1; }
     p->pos++;
@@ -168,32 +247,12 @@ static int parse_string_raw(parser *p, char **out) {
                 case 'n': gz_buf_append(&b, "\n", 1); break;
                 case 'r': gz_buf_append(&b, "\r", 1); break;
                 case 't': gz_buf_append(&b, "\t", 1); break;
-                case 'u': {
-                    if (p->pos + 4 > p->len) { gz_buf_free(&b); perr(p, "bad \\u"); return -1; }
-                    unsigned cp = 0;
-                    for (int i = 0; i < 4; i++) {
-                        char h = p->s[p->pos + i];
-                        cp <<= 4;
-                        if (h >= '0' && h <= '9') cp |= (unsigned)(h - '0');
-                        else if (h >= 'a' && h <= 'f') cp |= (unsigned)(h - 'a' + 10);
-                        else if (h >= 'A' && h <= 'F') cp |= (unsigned)(h - 'A' + 10);
-                        else { gz_buf_free(&b); perr(p, "bad \\u hex"); return -1; }
-                    }
-                    p->pos += 4;
-                    /* UTF-8 (bez surrogate pairs — wystarcza dla naszych danych) */
-                    if (cp < 0x80) {
-                        char t = (char)cp; gz_buf_append(&b, &t, 1);
-                    } else if (cp < 0x800) {
-                        char t[2] = { (char)(0xC0 | (cp >> 6)), (char)(0x80 | (cp & 0x3F)) };
-                        gz_buf_append(&b, t, 2);
-                    } else {
-                        char t[3] = { (char)(0xE0 | (cp >> 12)),
-                                      (char)(0x80 | ((cp >> 6) & 0x3F)),
-                                      (char)(0x80 | (cp & 0x3F)) };
-                        gz_buf_append(&b, t, 3);
+                case 'u':
+                    if (parse_unicode_escape(p, &b) != 0) {
+                        gz_buf_free(&b);
+                        return -1;
                     }
                     break;
-                }
                 default: gz_buf_free(&b); perr(p, "bad escape"); return -1;
             }
             continue;
@@ -210,11 +269,34 @@ static int parse_string_raw(parser *p, char **out) {
 static int parse_number(parser *p, gz_json **out) {
     size_t start = p->pos;
     if (p->pos < p->len && p->s[p->pos] == '-') p->pos++;
-    while (p->pos < p->len &&
-           (isdigit((unsigned char)p->s[p->pos]) || p->s[p->pos] == '.' ||
-            p->s[p->pos] == 'e' || p->s[p->pos] == 'E' ||
-            p->s[p->pos] == '+' || p->s[p->pos] == '-'))
+    if (p->pos >= p->len) { perr(p, "bad number"); return -1; }
+
+    /* Gramatyka JSON: 0 albo [1-9][0-9]*, opcjonalny ułamek i wykładnik.
+     * Nie wolno akceptować "1.", "01", "1e+" itd. */
+    if (p->s[p->pos] == '0') {
         p->pos++;
+    } else if (p->s[p->pos] >= '1' && p->s[p->pos] <= '9') {
+        do { p->pos++; } while (p->pos < p->len &&
+               isdigit((unsigned char)p->s[p->pos]));
+    } else {
+        perr(p, "bad number"); return -1;
+    }
+    if (p->pos < p->len && p->s[p->pos] == '.') {
+        p->pos++;
+        if (p->pos >= p->len || !isdigit((unsigned char)p->s[p->pos])) {
+            perr(p, "bad number fraction"); return -1;
+        }
+        while (p->pos < p->len && isdigit((unsigned char)p->s[p->pos])) p->pos++;
+    }
+    if (p->pos < p->len && (p->s[p->pos] == 'e' || p->s[p->pos] == 'E')) {
+        p->pos++;
+        if (p->pos < p->len && (p->s[p->pos] == '+' || p->s[p->pos] == '-')) p->pos++;
+        if (p->pos >= p->len || !isdigit((unsigned char)p->s[p->pos])) {
+            perr(p, "bad number exponent"); return -1;
+        }
+        while (p->pos < p->len && isdigit((unsigned char)p->s[p->pos])) p->pos++;
+    }
+
     char tmp[64];
     size_t n = p->pos - start;
     if (n == 0 || n >= sizeof tmp) { perr(p, "bad number"); return -1; }
@@ -222,7 +304,7 @@ static int parse_number(parser *p, gz_json **out) {
     tmp[n] = 0;
     char *end = NULL;
     double v = strtod(tmp, &end);
-    if (end == tmp || *end) { perr(p, "bad number"); return -1; }
+    if (end == tmp || *end || !isfinite(v)) { perr(p, "bad number"); return -1; }
     *out = gz_json_new_num(v);
     return 0;
 }
@@ -338,10 +420,16 @@ static void stringify(const gz_json *j, gz_buf *b, int pretty, int indent) {
         case GZ_JSON_BOOL: gz_buf_puts(b, j->bval ? "true" : "false"); break;
         case GZ_JSON_NUM: {
             double v = j->num;
-            if (v == (double)(long long)v && fabs(v) < 1e15)
+            /* Najpierw sprawdzamy finite i zakres, dopiero potem rzutujemy.
+             * Dla dużych/NaN/Inf nie wykonujemy UB; JSON nie ma Inf/NaN,
+             * więc zapisujemy null. */
+            if (!isfinite(v)) {
+                gz_buf_puts(b, "null");
+            } else if (fabs(v) < 1e15 && v == (double)(long long)v) {
                 gz_buf_printf(b, "%lld", (long long)v);
-            else
+            } else {
                 gz_buf_printf(b, "%.17g", v);
+            }
             break;
         }
         case GZ_JSON_STR: str_escape(b, j->str ? j->str : ""); break;

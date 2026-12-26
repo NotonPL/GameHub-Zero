@@ -332,7 +332,7 @@ static void draw_detail(gz_app *a) {
         char line[140];
         switch (i) {
             case 0:
-                snprintf(line, sizeof line, T("Run game", "Uruchom grę"));
+                snprintf(line, sizeof line, "%s", T("Run game", "Uruchom grę"));
                 break;
             case 1:
                 snprintf(line, sizeof line, T("Favorite: %s", "Ulubione: %s"), g->favorite ? T("YES", "TAK") : T("no", "nie"));
@@ -347,19 +347,19 @@ static void draw_detail(gz_app *a) {
                          (pick ? pick : "auto"));
                 break;
             case 4:
-                snprintf(line, sizeof line, T("Keybinds (per game)", "Keybindy (na grę)"));
+                snprintf(line, sizeof line, "%s", T("Keybinds (per game)", "Keybindy (na grę)"));
                 break;
             case 5:
-                snprintf(line, sizeof line, T("Backup saves", "Kopia zapisów"));
+                snprintf(line, sizeof line, "%s", T("Backup saves", "Kopia zapisów"));
                 break;
             case 6:
-                snprintf(line, sizeof line, T("Paths (Enter)", "Ścieżki (Enter)"));
+                snprintf(line, sizeof line, "%s", T("Paths (Enter)", "Ścieżki (Enter)"));
                 break;
             case 7:
-                snprintf(line, sizeof line, T("Remove from library", "Usuń wpis z biblioteki"));
+                snprintf(line, sizeof line, "%s", T("Remove from library", "Usuń wpis z biblioteki"));
                 break;
             default:
-                snprintf(line, sizeof line, T("Back", "Wstecz"));
+                snprintf(line, sizeof line, "%s", T("Back", "Wstecz"));
         }
         gz_draw_text_clip(c, 10, ry + 3, c->w - 16, line,
                           i == a->detail_row ? C_FG : C_DIM, sc);
@@ -1110,7 +1110,7 @@ static void draw_inputs(gz_app *a) {
         snprintf(l, sizeof l, T("Device: %s", "Urządzenie: %s"), a->input.devpath);
         gz_draw_text_clip(c, 6, y, c->w - 12, l, C_DIM, sc);
     } else {
-        snprintf(l, sizeof l, T("Device: (simulation --sim / stdin)", "Urządzenie: (symulacja --sim / stdin)"));
+        snprintf(l, sizeof l, "%s", T("Device: (simulation --sim / stdin)", "Urządzenie: (symulacja --sim / stdin)"));
         gz_draw_text_clip(c, 6, y, c->w - 12, l, C_DIM, sc);
     }
     y += rh + 4;
@@ -1525,7 +1525,7 @@ static void draw_system(gz_app *a) {
                "Launcher: CPU %.1f%%  RSS %ld MB (szczyt %ld MB)"),
              gz_perf_self_cpu_pct(), gz_perf_self_rss_kb() / 1024,
              gz_perf_self_peak_kb() / 1024);
-    snprintf(b_pwr, sizeof b_pwr,
+    snprintf(b_pwr, sizeof b_pwr, "%s",
              T("Power: n/a (OS exposes no sensors)", "Zasilanie: n/a (OS bez czujników)"));
     lines[1] = b_cpu; lines[2] = b_mem; lines[3] = b_up;
     lines[4] = b_st; lines[5] = b_g; lines[6] = b_os;
@@ -1649,7 +1649,7 @@ void gz_app_launch(gz_app *a, const gz_game *g) {
         return;
     }
     /* RetroArch bez rdzenia nie odpali gry — sprawdź plik *.so teraz */
-    if (b->id && !strcmp(b->id, "retroarch")) {
+    if (gz_backend_requires_core(b)) {
         const char *core = gz_core_for_platform(&a->cfg, plat);
         if (!core) {
             /* brak mapowania platforma→rdzeń w configu: RA bez -L
@@ -2158,7 +2158,8 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
 
         case SCR_TEXTEDIT:
             if (ev->repeat && act != GZ_ACT_UP && act != GZ_ACT_DOWN &&
-                act != GZ_ACT_LEFT && act != GZ_ACT_RIGHT)
+                act != GZ_ACT_LEFT && act != GZ_ACT_RIGHT &&
+                act != GZ_ACT_CHAR && act != GZ_ACT_BACKSPACE)
                 break;
             if (act == GZ_ACT_BACK) {
                 /* Esc: Backspace też mapuje się na BACK — rozróżniemy
@@ -2179,6 +2180,8 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                     gz_app_set_status(a, T("Saved: %s", "Zapisano: %s"), a->ed_path);
                 else
                     gz_app_set_status(a, T("Save failed", "Błąd zapisu"));
+            } else if (act == GZ_ACT_BACKSPACE) {
+                ed_backspace(a);
             } else if (act == GZ_ACT_ENTER) {
                 ed_insert(a, '\n');
             } else if (act == GZ_ACT_CHAR && ev->ch >= 32 && ev->ch < 127) {
@@ -2550,6 +2553,9 @@ void gz_app_key(gz_app *a, const gz_input_event *ev) {
                     }
                 } else if (act == GZ_ACT_ENTER) {
                     a->kb_search_on = 0;   /* filtr zostaje aktywny */
+                } else if (act == GZ_ACT_BACKSPACE) {
+                    size_t l = strlen(a->kb_search);
+                    if (l > 0) a->kb_search[l - 1] = 0;
                 } else if (act == GZ_ACT_CHAR &&
                            ev->ch >= 32 && ev->ch < 127) {
                     size_t l = strlen(a->kb_search);

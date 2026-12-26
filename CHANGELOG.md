@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.6 — 2026-12-26
+
+### Fixed
+- **`sudo gamehub-zero --update` has bounded network waits**: curl/wget are
+  killed together with their child processes when a request stalls, instead of
+  waiting indefinitely in `waitpid()`. API/metadata requests have a 45-second
+  limit and package downloads a 300-second limit; `GAMEHUB_UPDATE_NET_TIMEOUT`
+  can override the limit for diagnostics/tests.
+- **Release asset selection is architecture-safe**: the updater prefers the
+  exact versioned package and supports the stable `gamehub-zero_<arch>.deb`
+  fallback without accepting unrelated assets.
+- **Releases now contain both arm64 and amd64 packages**, with architecture-
+  checked bundled cores and SHA-256 sums for every attached package.
+
 ## 0.2.5 — 2026-12-25
 
 ### Added

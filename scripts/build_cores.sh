@@ -19,7 +19,7 @@ if [ "${CROSS:-0}" = "1" ]; then
     command -v python3 >/dev/null || { say "brak python3"; exit 1; }
     python3 -c "import ziglang" 2>/dev/null || { say "brak ziglang — pip install ziglang"; exit 1; }
     TRIPLE="aarch64-linux-gnu.2.31"
-    CPUF="-mcpu=cortex_a53-aes-sha2"     # bez rozszerzeń krypto — SIGILL na RP3A0
+    CPUF="-mcpu=cortex_a53"             # bez rozszerzeń krypto — SIGILL na RP3A0
     printf '#!/bin/sh\nexec python3 -m ziglang cc -target %s %s -Wno-date-time -Wl,-s "$@"\n' "$TRIPLE" "$CPUF" > "$WORK/cc"
     printf '#!/bin/sh\nexec python3 -m ziglang c++ -target %s %s -Wno-date-time -Wl,-s "$@"\n' "$TRIPLE" "$CPUF" > "$WORK/cxx"
     chmod +x "$WORK/cc" "$WORK/cxx"

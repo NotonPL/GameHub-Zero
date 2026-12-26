@@ -11,7 +11,7 @@
 #include "../core/gz_perf.h"
 #include "gz_render.h"
 
-#define GZ_VERSION "0.2.5"
+#define GZ_VERSION "0.2.6"
 
 typedef enum {
     SCR_HOME = 0,

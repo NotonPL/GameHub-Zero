@@ -8,7 +8,7 @@ emulatorów, a Ty możesz dodawać kolejne bez ruszania kodu.
 **Najszybsza ścieżka na urządzeniu:**
 
 ```bash
-scripts/install_emulators.sh     # instalacja przez apt (RetroArch, DOSBox, ScummVM)
+scripts/install_emulators.sh     # domyślne backendy i rdzenie przez apt
 gamehub-zero --check             # co jest, czego brakuje — od razu po instalacji
 ```
 
@@ -45,7 +45,7 @@ wystarczy pole `exe` w `PATH` albo ścieżka absolutna.
 | Sega Master System | `Sega/MasterSystem/` | `.sms` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie (opcjonalny) |
 | Sega Game Gear | `Sega/GameGear/` | `.gg` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie |
 | Sega Mega Drive | `Sega/MegaDrive/` | `.md .gen .smd` | RetroArch (Genesis Plus GX) | `retroarch` + rdzeń | nie |
-| Sony PS1 | `Sony/PS1/` | `.bin/.cue/.chd/.pbp…` | RetroArch (PCSX ReARmed) | `retroarch` + rdzeń | **nie wymagany** (HLE); opcjonalnie `scph5501.bin` |
+| Sony PS1 | `Sony/PS1/` | `.bin/.cue/.chd/.pbp/.iso/.img/.mdf/…` — tylko w tym katalogu; CUE z `FILE` nie dubluje BIN | RetroArch (PCSX ReARmed) | `retroarch` + rdzeń | **nie wymagany** (HLE); opcjonalnie `scph5501.bin` |
 | Nintendo 64 | `Nintendo/N64/` | `.n64 .z64 .v64` | Mupen64Plus (albo rdzeń libretro `mupen64plus_next`) | `mupen64plus-ui-console` | nie |
 | Amiga | `Amiga/` | `.adf .adz .dms` | FS-UAE (albo rdzeń libretro `puae`) | `fs-uae` | opcjonalnie Kickstart w `BIOS/` |
 | DOS | `DOS/` | `.exe .com .bat` albo `.zip` (z .exe/.com/.bat w środku) — plik lub katalog gry; launcher szukany także **do 3 poziomów w głąb** (wydania GOG w stylu TES2 Daggerfall: `setup.exe` na górze + gra DOS głębiej = nadal DOS, nie Windows) | DOSBox / DOSBox-Staging / DOSBox-X | `dosbox` | nie |
@@ -55,6 +55,14 @@ wystarczy pole `exe` w `PATH` albo ścieżka absolutna.
 Rozszerzenia spoza katalogów specjalistycznych trafiają do `Other/`
 (np. `.nes` w `Other/` nadal zostanie rozpoznany — katalog jest ważny
 tylko przy rozstrzyganiu konfliktów, np. `.gb` vs `.gbc`).
+
+Sufiksy obrazów dysków nie są jednoznaczne: poza `Sony/PS1/` i
+`Sony/PSP/` pliki `.iso`, `.img`, `.cue` i `.chd` nie są zgadywane jako
+PS1; takie pliki pozostają w bibliotece jako `unknown` do ręcznego
+przypisania. `.pbp` poza katalogiem PS1 jest klasyfikowane jako PSP. W
+`Sony/PS1/` skaner rozpoznaje również `.mdf`, `.toc`, `.cbn`, `.m3u`,
+`.ccd` i `.exe` obsługiwane przez PCSX ReARMed. WonderSwan obsługuje
+`.ws`, `.wsc`, `.pc2` i `.pcv2`.
 
 **Platformy celowo obsłużone jako „brak backendu" (z ostrym komunikatem
 zamiast awarii):** NDS i PSP — patrz `docs/platforms.md` (ograniczenia
@@ -66,7 +74,7 @@ albo Stella dla A2600.
 
 ---
 
-## 2. RetroArch + rdzenie libretro (9 platform naraz)
+## 2. RetroArch + rdzenie libretro
 
 RetroArch to jeden program, a „emulatory" to osobne pliki rdzeni
 (`*_libretro.so`). GameHub Zero przy starcie gry generuje tymczasową
@@ -132,6 +140,12 @@ Konfiguracja: `~/Games/Config/config.json`, klucz `backends.cores`:
 | ps1 | `pcsx_rearmed_libretro` |
 | n64 | `mupen64plus_next_libretro` |
 | amiga | `puae_libretro` |
+| pce | `mednafen_pce_fast_libretro` |
+| a2600 | `stella_libretro` |
+| a7800 | `prosystem_libretro` |
+| lynx | `handy_libretro` |
+| ws | `mednafen_wswan_libretro` |
+| ngp | `race_libretro` |
 
 Chcesz inny rdzeń (np. Mesen zamiast Nestopii)? Zmień wartość w configu:
 
@@ -385,7 +399,7 @@ RetroArch wypisuje `core OK (<nazwa>.so)` per platforma.
 github.com/libretro (i mgba-emu/mgba 0.9.3 — nowsze mGBA nie ma już
 Makefile.libretro): natywnie na urządzeniu (`apt install build-essential cmake`)
 albo krzyżowo `CROSS=1` przez zig (`pip install ziglang`, cel
-`aarch64-linux-gnu.2.31`, `-mcpu=cortex_a53-aes-sha2` — bez rozszerzeń
+`aarch64-linux-gnu.2.31`, `-mcpu=cortex_a53` — bez rozszerzeń
 krypto, inaczej SIGILL na RP3A0). Rdzenie linkowane z `-Wl,-s`
 i zależne wyłącznie od libc/libm/libpthread/libdl. Potem
 `CORES_DIR=cores ./scripts/make_deb.sh` wkleja je do głównego .deb.

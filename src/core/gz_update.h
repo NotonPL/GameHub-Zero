@@ -20,7 +20,7 @@ typedef struct {
 } gz_release_info;
 
 /* Porównanie wersji „a\" vs „b\": -1 (a<b), 0, 1 (a>b).
- * Ignoruje prefiks „v\" i sufiks po „-\"; segmenty numeryczne. */
+ * Ignoruje prefiks „v\" i niecyfrowy sufiks; segmenty numeryczne. */
 int gz_update_cmp_ver(const char *a, const char *b);
 
 /* Parsuje odpowiedź GitHub API /repos/.../releases/latest (JSON).

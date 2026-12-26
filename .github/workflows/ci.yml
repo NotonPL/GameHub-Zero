@@ -46,21 +46,31 @@ jobs:
           PY
           readelf -l gamehub-zero-aarch64 | grep -q INTERP && { echo "nie jest statyczna"; exit 1; } || echo "statyczna OK"
 
-      - name: Rdzenie libretro (buildbot) — do głównego .deb
+      - name: Build native launcher (amd64)
+        run: make
+
+      - name: Rdzenie libretro dla arm64 (buildbot)
         run: |
           sudo apt-get install -y unzip
-          ./scripts/fetch_cores.sh cores
+          LIBRETRO_ARCH=aarch64 ./scripts/fetch_cores.sh cores-arm64
 
-      - name: Pakiet .deb dla APPLaunch (z dołączonymi rdzeniami)
+      - name: Rdzenie libretro dla amd64 (buildbot)
+        run: LIBRETRO_ARCH=x86_64 ./scripts/fetch_cores.sh cores-amd64
+
+      - name: Pakiety .deb dla APPLaunch (z dołączonymi rdzeniami)
         run: |
           sudo apt-get install -y dpkg-dev
-          CORES_DIR=cores BIN=gamehub-zero-aarch64 ./scripts/make_deb.sh
-          cd dist && sha256sum gamehub-zero_*.deb > SHA256SUMS && cd ..
+          CORES_DIR=cores-arm64 BIN=gamehub-zero-aarch64 ARCH=arm64 ./scripts/make_deb.sh
+          cp dist/gamehub-zero_[0-9]*_arm64.deb dist/gamehub-zero_arm64.deb
+          CORES_DIR=cores-amd64 BIN=./gamehub-zero ARCH=amd64 ./scripts/make_deb.sh
+          cp dist/gamehub-zero_[0-9]*_amd64.deb dist/gamehub-zero_amd64.deb
+          cd dist && sha256sum gamehub-zero_*.deb > SHA256SUMS && sha256sum -c SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gamehub-zero-arm64
+          name: gamehub-zero-debs
           path: |
+            gamehub-zero
             gamehub-zero-aarch64
             dist/*.deb
             dist/SHA256SUMS
